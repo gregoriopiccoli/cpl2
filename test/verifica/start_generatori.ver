@@ -1,0 +1,41 @@
+start_generatori:5: for i proved
+start_generatori:6: type of yield proved
+start_generatori:7: for i proved
+start_generatori:7: operand proved
+start_generatori:7: overflow not proved
+  possible counterexample: n = 9223372036854775807
+start_generatori:7: type of i proved
+start_generatori:13: for each not proved
+  possible counterexample: x = <other value>
+start_generatori:20: type of yield proved assuming attributes
+start_generatori:22: class C proved
+start_generatori:24: start of conta proved
+start_generatori:24: pre of conta proved
+start_generatori:26: assert proved
+start_generatori:29: start of C.passa proved
+start_generatori:33: start of conta proved
+start_generatori:33: pre of conta proved
+start_generatori:33: type of c refuted
+  found channel[int!], expected channel[str]
+start_generatori:36: start of conta proved
+start_generatori:36: pre of conta proved
+start_generatori:36: type of t refuted
+  found channel[int!], expected thread
+start_generatori:39: overflow proved
+start_generatori:39: start of conta proved
+start_generatori:39: pre of conta refuted
+start_generatori:42: start of legge refuted
+  error: 'libera' is not shared: a thread cannot use it (line 10 of legge)
+start_generatori:46: start of conta proved
+start_generatori:46: pre of conta proved
+start_generatori:46: for each refuted
+start_generatori:50: start not proved
+  reason: verify does not know what runs in the thread
+start_generatori:50: type of t not proved
+  found any, expected thread
+  possible counterexample: f = nil
+start_generatori:53: start of conta proved
+start_generatori:53: pre of conta proved
+start_generatori:53: start of primi not proved
+  reason: line 13 of primi: a for each on a value that may be a generator
+verify: 21 proved (1 assuming attributes), 5 refuted, 5 not proved

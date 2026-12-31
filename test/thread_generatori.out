@@ -1,0 +1,34 @@
+<channel[int]> truetrue
+1
+2
+3
+true 0
+[6,8,10]
+cpl2 1!
+cpl2 2!
+70: the value was handed over to a thread at thread_generatori:65
+UNO
+DUE
+125250
+1
+2
+1 2
+108: Next: the channel is closed
+1
+2
+118: ko
+1
+118: ko
+118: ko
+1
+2
+4
+118: ko
+141: pre: negativo
+145: too many parameters calling conta
+[[1],[1,2]]
+[1]
+153: the value was sent to a channel at thread_generatori:152
+180: <instance of thread_generatori.Fonte> has observers: it cannot be handed over to a thread
+55
+6: all threads are waiting

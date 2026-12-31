@@ -126,11 +126,11 @@ catch (error e)
   ? e.Line(), " ", e
 end
 ? g.Next()
-try
-  start conta(3)
-catch (error e)
-  ? e.Line(), " ", e
-end
+-- start su un generatore: test/thread_generatori.cpl
+--
+--
+--
+--
 -- un oggetto osservato, un generatore iniziato: niente e' stato ceduto
 class Fonte
   var int! v := 1

@@ -1,0 +1,197 @@
+-- start su un generatore (change start-sui-generatori). I programmi casuali sono in start_casuali.py, la fine del programma in
+-- thread_test.sh
+import file
+proc errore(any f, any a ...)
+  try
+    f(a!)
+    ? "NON FALLITO"
+  catch (error e)
+    ? e.Line(), ": ", e.Message()
+  end
+end
+func int conta(int! n) generator
+  pre n >= 0 : "negativo"
+  for int i := 1 to n
+    yield i
+  end
+end
+func int doppi(Iterable[int]! x) generator
+  for each int i in x
+    yield i * 2
+  end
+end
+func [T] T salta(Iterable[T]! x, int! quanti := 1) generator
+  var int k := 0
+  for each T y in x
+    k := k + 1
+    if k > quanti
+      yield y
+    end
+  end
+end
+func int naturali() generator
+  var int i := 0
+  while true
+    i := i + 1
+    yield i
+  end
+end
+
+-- un canale come gli altri
+var channel[int]! c := start conta(3)
+? c, " ", (c is channel[int]), (c is Iterable[int])
+for each int x in c
+  ? x
+end
+? c.Eof(), " ", c.Len
+? [x for each any x in start doppi(start salta(start conta(5), quanti := 2))]
+
+-- metodi, invarianti, oggetti
+class Libro
+  var str! titolo := ""
+  var int! letti := 0
+  invariant letti >= 0
+  proc Init(str! t)
+    titolo := t
+  end
+  func Libro copie(int! n) generator
+    for int i := 1 to n
+      letti := i
+      yield Libro(titolo + " " + Str(i))
+    end
+  end
+end
+var Libro l := Libro("cpl2")
+for each Libro x in start l.copie(2)
+  x.titolo := x.titolo + "!"
+  ? x.titolo
+end
+proc ceduto()
+  ? l.titolo
+end
+errore(ceduto)
+
+-- un file si legge in un thread
+var file.File f := file.Open("righe.txt", "w")
+f.WriteLine("uno")
+f.WriteLine("due")
+f.Close()
+func str righe(str! nome) generator
+  for each str r in file.Open(nome)
+    yield r.Upper()
+  end
+end
+for each str r in start righe("righe.txt")
+  ? r
+end
+
+-- piu' lettori
+func int somma(channel[int]! c)
+  result := 0
+  for each int x in c
+    result := result + x
+  end
+end
+c := start conta(500)
+var thread[int] a := start somma(c), b := start somma(c)
+? a.Result() + b.Result()
+
+-- smettere prima
+for each int x in start naturali() while x < 3
+  ? x
+end
+c := start naturali()
+? c.Next(), " ", c.Next()
+c.Close()
+proc chiuso()
+  while true
+    c.Next()
+  end
+end
+errore(chiuso)
+
+-- gli errori: i valori di prima, poi l'errore con la riga del corpo, a chi arriva in fondo
+func int rotto(int! n) generator
+  for int i := 1 to n
+    yield i
+  end
+  raise(n, "ko")
+end
+proc legge(int! n)
+  for each int x in start rotto(n)
+    ? x
+  end
+end
+errore(legge, 2)
+c := start rotto(1)
+? c.Next()
+errore(c.Next)
+errore(c.Eof)
+c := start rotto(1)
+? c.Next()                               -- l'errore sta piu' avanti di quello che si e' chiesto
+c := start rotto(3)
+c.Close()
+proc catena()
+  for each int x in start doppi(start rotto(2))
+    ? x
+  end
+end
+errore(catena)
+proc pre0()
+  start conta(-1)
+end
+errore(pre0)
+proc troppi()
+  start conta(1, 2)
+end
+errore(troppi)
+
+-- yield cede: chi scrive il corpo non usa piu' quello che ha dato
+func array[int] riusa() generator
+  var array[int] v := [1]
+  yield v
+  v.Append(2)
+  yield v
+end
+? [Str(x) for each any x in riusa()]
+proc usa()
+  for each array[int] v in start riusa()
+    ? v
+  end
+end
+errore(usa)
+func any osservato(any x) generator
+  yield x
+end
+class Fonte
+  event e()
+end
+class Chi
+  var Fonte! fonte
+  proc Init(Fonte! x)
+    fonte := x
+  end
+  proc p() observer fonte.e
+  end
+end
+func any fonti() generator
+  var Fonte! x := Fonte()
+  var Chi! y := Chi(x)
+  yield x
+end
+proc osserva()
+  for each any x in start fonti()
+  end
+end
+errore(osserva)
+
+-- un generatore dentro un thread, e il principale che aspetta altro: quello che nessuno legge piu' non lo ferma
+func int dentro()
+  result := 0
+  for each int x in start naturali() while x <= 10
+    result := result + x
+  end
+end
+? (start dentro()).Result()
+var channel[int]! vuoto := channel[int](1)
+errore(vuoto.Next)

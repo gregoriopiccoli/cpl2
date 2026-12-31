@@ -16,7 +16,6 @@ bob
 10
 124 a generator already started cannot be handed over to a thread
 2
-130 start: <func generator[int] thread_cessione.conta(int n) -- pcode> is a generator
 153 <instance of thread_cessione.Fonte> has observers: it cannot be handed over to a thread
 sente 1
 [1]

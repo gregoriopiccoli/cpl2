@@ -752,7 +752,7 @@ end
 class channel
   -- Un canale fra thread: channel[int](10) e' una coda di int con al massimo 10 valori in attesa. E' di tutti i thread a
   -- cui e' stato passato; quello che ci si mette si cede. Si legge anche con for each, senza chiave, e vale come
-  -- Iterable. Send, Next, Eof e for each non si possono usare dentro own.
+  -- Iterable. start su un generatore ne da' uno con i valori di yield. Send, Next, Eof e for each non si possono usare dentro own.
 
   proc Send(any value) native
     -- Mette un valore in fondo al canale. Se e' pieno aspetta un posto. Il valore si cede: chi l'ha spedito non lo puo'

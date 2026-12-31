@@ -429,6 +429,9 @@
 --          registra(o)
 --        end
 --
+--      FATTO a meta' (2026-12-31, change start-sui-generatori): start valida(start leggi(file)), con i canali messi da cpl2; chi
+--      programma scrive ancora start davanti a ogni stadio.
+--
 -- 11.6 Ordine proposto
 --
 --        meccanismo                     piu' veloce su piu' core       difficolta'   quando

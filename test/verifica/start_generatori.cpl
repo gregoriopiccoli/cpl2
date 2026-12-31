@@ -1,0 +1,58 @@
+-- change start-sui-generatori: start su un generatore da' un canale del tipo di yield
+var int! libera := 0
+func int! conta(int! n) generator
+  pre n >= 0
+  for int i := 1 to n
+    yield i
+  end
+end
+func int legge() generator
+  yield libera
+end
+func [T] T primi(Iterable[T]! x) generator
+  for each T y in x
+    yield y
+  end
+end
+class C
+  var int! k := 2
+  func int! passa() generator
+    yield k
+  end
+end
+proc buono()
+  var channel[int!]! c := start conta(3)
+  for each int! x in c
+    assert x <> nil
+  end
+  var C! o := C()
+  var channel[int] d := start o.passa()
+  d.Close()
+end
+proc tipo()
+  var channel[str] c := start conta(3)
+end
+proc nonThread()
+  var thread t := start conta(3)
+end
+proc pre0()
+  start conta(-1)
+end
+proc variabile()
+  for each int x in start legge()
+  end
+end
+proc chiave()
+  for each int x, int k in start conta(1)
+  end
+end
+proc ignoto(any f)
+  var thread t := start f(1)
+end
+proc catena()
+  for each int! x in start primi(start conta(3))
+    ? x
+  end
+end
+buono()
+catena()

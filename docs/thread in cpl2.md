@@ -55,7 +55,7 @@ Le due attese di 50 millisecondi si sovrappongono: il programma ne dura circa 50
 ## 2. `start`, `Join`, `Result`, `Finished`
 
 `start` vuole una chiamata, scritta come tutte le altre: argomenti per nome, default, `x!`. Si lanciano func, proc e metodi scritti in cpl2, anche
-generici; non una classe, un built-in o un generatore, né si passa una variabile con `@`.
+generici; non una classe o un built-in, né si passa una variabile con `@`.
 
 | | |
 |---|---|
@@ -531,6 +531,78 @@ controlla sempre il tipo con cui il canale è nato.
 
 `Send`, `Next`, `Eof` e `for each` su un canale non si possono usare dentro `own`, come `Join`; mentre aspettano i `Timer` non scattano.
 
+### `start` su un generatore
+
+Quando un thread serve solo a produrre dei valori non occorre scrivere il canale: `start g(x)`, con `g` generatore, esegue il corpo in un thread e dà un
+`channel[T]` con dentro quello che `yield` dà.
+
+```cpl2
+func str parole(str! testo) generator
+  var str! p := ""
+  for int i := 0 to testo.Len - 1
+    if testo.Substr(i, 1) = " "
+      yield p
+      p := ""
+    else
+      p := p + testo.Substr(i, 1)
+    end
+  end
+  yield p
+end
+
+func str maiuscole(Iterable[str]! x) generator
+  for each str s in x
+    yield s.Upper()
+  end
+end
+
+-- una catena, uno stadio per thread
+for each str s in start maiuscole(start parole("uno due tre"))
+  ? s
+end
+```
+```output
+UNO
+DUE
+TRE
+```
+
+Una func che riceve un `Iterable[T]` non cambia: funziona con `parole(t)` e con `start parole(t)`. Le differenze sono queste:
+
+- **Il corpo parte subito** e va avanti da solo, finché ci sono 100 valori in attesa; senza `start` esegue un pezzo ogni volta che gli si chiede un valore.
+  Le sue stampe e le sue letture arrivano quindi prima.
+- **`yield` cede**, come `Send`: un corpo che dopo `yield a` usa ancora `a` con `start` ha un errore.
+- Gli argomenti si cedono e i `pre` si controllano allo `start`, come per ogni func.
+
+**Un errore del corpo** arriva a chi legge, dopo i valori prodotti prima, con la riga del corpo:
+
+```cpl2
+func int misure() generator
+  yield 10
+  yield 12
+  raise(1, "sensore spento")
+end
+
+try
+  for each int x in start misure()
+    ? x
+  end
+catch (error e)
+  ? e.Line(), ": ", e
+end
+```
+```output
+10
+12
+4: sensore spento
+```
+
+**Chi legge può smettere quando vuole**, anche senza `Close()`: il generatore si ferma al prossimo `yield`, in silenzio. Uno infinito non impedisce al
+programma di finire. Se chi legge si è fermato prima di arrivare all'errore, l'errore si ignora: senza `start` il corpo non ci sarebbe mai arrivato. Se invece
+dal canale non ha mai letto nessuno, si scrive alla fine del programma, come per gli altri thread.
+
+### Un canale o `shared`
+
 Un canale o una variabile `shared`? Il canale quando i valori passano da un thread all'altro; `shared` quando più thread aggiornano la stessa cosa. Con una
 coda piena di lavoro il canale è anche molto più svelto di `own ... when`, perché sveglia un thread solo quando serve.
 
@@ -619,11 +691,13 @@ la prima `coda.Remove(0)` è dimostrata. Dopo `end` il loro valore è di nuovo s
 Di un canale `verify` conosce il tipo degli elementi: controlla quello che si spedisce (`type of element`) e la capienza (`capacity of channel`). Leggere e
 spedire non fanno dimenticare le variabili, perché quello che gli altri thread possono cambiare sta già dentro `own`. Che un canale sia ancora aperto al
 momento di `Send` o di `Next` non lo dice: dipende dagli altri thread.
+`start` su un generatore dà lo stesso obbligo `start of g`, e il risultato è un canale del tipo di `yield`.
 
 ## 14. Regole in breve
 
 - `start f(x)` lancia; `Join`, `Result`, `Finished` sul thread; `Join(tt)` li aspetta tutti, `JoinAny(tt)` dà la posizione del primo finito.
 - Si cede sempre. `Clone()`, `const` o `shared` per chi vuole tenere.
+- `start g(x)`, con `g` generatore, dà un canale con i suoi `yield`.
 - Canali: `channel[T](n)`, `Send`, `for each`, `Close`. Quello che si spedisce si cede, il canale no.
 - Una variabile di modulo: costante, oppure `shared` e dentro `own`.
 - `start` e `own` non si usano in una func pura né in un contratto; `yield` non si usa in `own`.
@@ -639,5 +713,5 @@ momento di `Send` o di `Next` non lo dice: dipende dagli altri thread.
 - Fermare un thread; un tempo massimo per `Join` e per `own`.
 - `shared` per gli attributi di una classe.
 - `term`, `ipc`, i `Timer` e `import` fuori dal thread principale.
-- Aspettare il primo di più canali; canali senza posti; `start` su un generatore.
+- Aspettare il primo di più canali; canali senza posti; scegliere la capienza nello `start` di un generatore.
 - La prova su Windows: il codice si compila, ma non è mai stato eseguito.

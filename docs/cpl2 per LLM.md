@@ -417,6 +417,8 @@ end
 - `channel[T](n)`: al massimo `n` valori in attesa. `c.Send(v)` aspetta un posto; `for each`, `c.Next()`, `c.Eof()` aspettano un valore; `c.Close()`; `c.Len`.
 - Chi scrive chiude quando ha finito, altrimenti chi legge ha `all threads are waiting`. Con più scrittori chiude chi li ha aspettati con `Join(tt)`.
 - `Send` cede il valore, come `start`: `the value was sent to a channel at m:3`. Il canale no: lo usano tutti i thread a cui è stato passato.
+- `start g(x)` con `g` generatore dà direttamente il canale: `for each int x in start conta(3)`. Si chiude da solo e porta a chi legge gli errori del corpo.
+  `yield` lì cede il valore, come `Send`.
 - Con `!` serve un nome: `type channel[int!] numeri`, poi `numeri(10)`. Un canale non si usa dentro `own`.
 
 ## 7. Func e proc

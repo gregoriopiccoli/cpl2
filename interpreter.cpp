@@ -11472,6 +11472,7 @@ public:
   obj* valore=nullptr;                                   // l'ultimo elemento: anche consegnato, finche' non se ne chiede un altro
   bool pronto=false;                                     // valore e' da consegnare
   bool ceduto=false,inCorso=false;
+  int pcYield=0;                                         // dell'ultimo yield: la riga di chi cede (change start-sui-generatori)
   // change generatori-in-cpp: il corpo tradotto tiene qui le sue variabili fra due riprese
   void* stato=nullptr;
   void (*distruggi)(void*)=nullptr;
@@ -11566,7 +11567,7 @@ __attribute__((noinline)) bool generatorObj::riprendi(interp& in){
 
 // in cima alla pila c'e' la func chiamata, i parametri sono gia' nel frame
 void pcodeGenerator::exec(interp& in) const {
-  if (theSecondario) testaFinita(in);                      // non da start, che un generatore lo rifiuta: da una sua chiamata
+  if (theSecondario) testaFinita(in);                      // lanciato con start: i parametri si cedono qui
   procObj* f=dynamic_cast<procObj*>(in.stack[in.sp]);
   funcVars* v=dynamic_cast<funcVars*>(in.context);
   if (f==nullptr || v==nullptr) throw domain_error("generator: not inside a func");
@@ -11587,6 +11588,7 @@ void pcodeYield::exec(interp& in) const {
   in.stack[in.sp]=v;
   in.context->checkTipo(nome,t,v);
   g->ceduto=true;
+  g->pcYield=in.pc;
   in.stop=true;
 }
 

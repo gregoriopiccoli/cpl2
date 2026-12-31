@@ -396,6 +396,7 @@ g.Eof()`.
 - Il corpo può essere vuoto o non arrivare a nessun `yield`: il generatore è finito da subito.
 - Un generatore si stampa `<generator m.pari>`. `const` non lo congela, `Clone()` di un contenitore non lo copia (la copia usa lo stesso), `Save` lo
   rifiuta.
+- `start g(x)` esegue il corpo in un thread e dà un canale invece di un generatore: si legge allo stesso modo (`docs/thread in cpl2.md` 10).
 - Con `native auto` un generatore si traduce in C++ come le altre func (`docs/librerie native in cpl2.md`, 16).
 - Nei `for each` paralleli (`{k:v for each int k:int v in a : b}`) i due generatori devono finire insieme.
 
@@ -406,4 +407,4 @@ g.Eof()`.
 - `Next` con un valore di riserva per quando è finito.
 - `yield` di tutti gli elementi di un altro generatore in una volta: si scrive il `for each`.
 - `pure generator[T]` come tipo, che direbbe che il corpo non modifica niente di condiviso.
-- L'esecuzione in parallelo degli anelli di una catena (`parllelism.cpl`).
+- Catene in cui ogni anello gira da solo in un thread senza scrivere `start` (`parllelism.cpl`).

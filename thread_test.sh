@@ -9,7 +9,9 @@ interprete=$(realpath "${1:-$qui/cpl2}")
 (cd "$tmp" && mkdir casuali && python3 "$qui/thread_casuali.py" 1 150 "$tmp/casuali" "$interprete" "$qui/cpl2-verify" > casuali.txt; r=$?
   python3 "$qui/thread_casuali.py" 1 24 "$tmp/tradotti" "$interprete" - nativo >> casuali.txt; r=$((r+$?))
   python3 "$qui/canali_casuali.py" 1 300 "$tmp/canali" "$interprete" >> casuali.txt; r=$((r+$?))
-  python3 "$qui/canali_casuali.py" 1 16 "$tmp/canaliT" "$interprete" nativo >> casuali.txt; echo $((r+$?)) > casuali.rc) &
+  python3 "$qui/canali_casuali.py" 1 16 "$tmp/canaliT" "$interprete" nativo >> casuali.txt; r=$((r+$?))
+  python3 "$qui/start_casuali.py" 1 400 "$tmp/avviati" "$interprete" >> casuali.txt; r=$((r+$?))
+  python3 "$qui/start_casuali.py" 1 16 "$tmp/avviatiT" "$interprete" nativo >> casuali.txt; echo $((r+$?)) > casuali.rc) &
 cd "$tmp" && python3 - "$qui" "$interprete" <<'FINE'
 import os, signal, subprocess, sys, time
 QUI, INT = sys.argv[1], sys.argv[2]
@@ -71,15 +73,28 @@ prova('un ciclo senza attese', 'var bool ferma := false shared\nproc gira()\n  v
 # --- canali (change canali)
 G = 'proc manda(channel[int]! c, int! n)\n  for int i := 1 to n\n    c.Send(i)\n  end\nend\nvar channel[int]! c := channel[int](1)\n'
 prova('canale, nessuno chiude', G + 'start manda(c, 2)\nfor each int x in c\n  ? x\nend\n', '1\n2\n', 'p:8: all threads are waiting\n', 1)
+prova('canale, nessuno chiude, mentre si aspetta', 'import time\n' + G + 'proc piano(channel[int]! c)\n  time.Sleep(30)\n  c.Send(1)\n  time.Sleep(30)\nend\nstart piano(c)\nfor each int x in c\n  ? x\nend\n', '1\n', 'p:14: all threads are waiting\n', 1)
 prova('canale, nessuno legge', G + 'start manda(c, 2)\n? "fine"\n', 'fine\n', 'p:3: all threads are waiting\n', 1)
 prova('canale, pieno senza thread', G + 'c.Send(1)\nc.Send(2)\n', '', 'p:8: all threads are waiting\n', 1)
 prova('canale, stallo e poi avanti', G + 'c.Send(1)\ntry\n  c.Send(2)\ncatch (error e)\n  ? e, " ", c.Next(), " ", c.Len\nend\nc.Send(3)\n? c.Next()\n', 'all threads are waiting 1 0\n3\n')
-prova('canale, tenuto da chi finisce', G + 'proc somma(channel[int]! c)\n  var int s := 0\n  for each int x in c\n    s := s + x\n  end\n  ? s\nend\nstart somma(c)\nstart manda(c, 1)\n? c.Eof()\nc.Close()\n', 'false\n1\n')
+prova('canale, tenuto da chi finisce', G + 'proc somma(channel[int]! c)\n  var int s := 0\n  for each int x in c\n    s := s + x\n  end\n  ? s\nend\nstart manda(c, 1)\n? c.Eof()\nstart somma(c)\nc.Close()\n', 'false\n1\n')
 prova('canale, tenuto da chi si ferma', G + 'proc guarda(channel[int]! c)\n  if not c.Eof()\n    raise(1, "ko")\n  end\nend\nvar thread t := start guarda(c)\nstart manda(c, 1)\ntry\n  t.Join()\ncatch (error e)\n  ? e, " ", c.Next()\nend\n', 'ko 1\n')
 prova('canale, il principale si ferma', G + 'start manda(c, 5)\nraise(1, "basta")\n', '', 'p:8: basta\n', 1)
 prova('canale, uno solo ha il valore', G + 'func int prende(channel[int]! c)\n  result := c.Next()\nend\nvar thread[int] a := start prende(c), b := start prende(c)\nc.Send(1)\nc.Send(2)\n? a.Result() + b.Result()\n', '3\n')
 prova('canale, i nomi', 'var int channel := 3\n? channel\nproc p(int channel)\n  ? channel\nend\np(4)\nclass C\n  var int channel := 5\nend\n? C().channel, builtin.channel[int](1)\n', '3\n4\n5<channel[int]>\n')
 prova('canale, -c spento', G + 'c.Send("x")\n? c.Next()\n', 'x\n', opz=())
+# start su un generatore (change start-sui-generatori)
+H = 'func int conta(int! n, int! rompe) generator\n  var int i := 0\n  while i <> n\n    i := i + 1\n    if i = rompe\n      raise(i, "ko")\n    end\n    yield i\n  end\nend\n'
+prova('generatore, nessuno legge', H + 'start conta(-1, 0)\n? "fine"\n', 'fine\n')
+prova('generatore, errore che nessuno legge', H + 'start conta(5, 3)\n? "fine"\n', 'fine\n', 'p:6: ko\n', 1)
+prova('generatore, errore piu\' avanti', H + '? (start conta(5, 3)).Next()\n', '1\n')
+prova('generatore, il principale si ferma', H + 'var any c := start conta(-1, 0)\nraise(1, "basta")\n', '', 'p:12: basta\n', 1)
+prova('generatore, stallo che il GC scioglie', H + 'proc usa()\n  for each int x in start conta(-1, 0) while x < 3\n  end\nend\nvar channel[int]! c := channel[int](1)\nproc scrive(channel[int]! c)\n  usa()\nend\nstart scrive(c)\ntry\n  c.Next()\ncatch (error e)\n  ? e\nend\n', 'all threads are waiting\n')
+prova('generatore, un thread fermo alla fine', H + 'proc legge(channel[int]! d, channel[int]! c)\n  ? c.Next()\n  d.Next()\nend\nstart legge(channel[int](1), start conta(-1, 0))\n', '1\n', 'p:13: all threads are waiting\n', 1)
+prova('generatore, built-in e classi', 'class C\nend\ntry\n  start C()\ncatch (error e)\n  ? e\nend\n', 'start: only a func, a proc or a method written in cpl2 can be started, not <class p.C>\n')
+compila('p', H + 'for each int x in start conta(300, 0)\nend\nfor each int x in start conta(-1, 0) while x < 5\nend\n')
+c, o, e = lancia('-b', 'p'); esito('generatore, -b', (0, ''), (c, e))
+esito('generatore, sessione', (0, '1\n2\n', ''), lancia('-i', dentro=H + 'var any c := start conta(-1, 0)\n? c.Next()\n? c.Next()\n'))
 esito('canale, sessione', (0, '1\n2\n', ''), lancia('-i', dentro=G + 'start manda(c, 2)\n? c.Next()\n? c.Next()\n'))
 compila('p', F + 'start lento(20000)\ntime.Sleep(20000)\n')
 p = subprocess.Popen([INT, 'p'], stdout=subprocess.PIPE, stderr=subprocess.PIPE,

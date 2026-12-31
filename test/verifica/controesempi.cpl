@@ -580,3 +580,10 @@ prova(canali.tipi, channel[int](1))
 prova(canali.chiave, channel[int](1))
 prova(canali.usa, nil)
 prova(canali.usa, 9223372036854775807)
+-- change start-sui-generatori
+import start_generatori
+prova(start_generatori.tipo)
+prova(start_generatori.nonThread)
+prova(start_generatori.pre0)
+prova(start_generatori.variabile)
+prova(start_generatori.chiave)

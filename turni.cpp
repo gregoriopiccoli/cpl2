@@ -93,6 +93,9 @@ struct filo {
   vector<obj*> tieni;                                      // i gusci delle istanze: qualcuno sulla pila C++ li indica ancora
   vector<chiaveOwn> possiede;
   ownAperto own;
+  channelObj* canale=nullptr;                              // start di un generatore (change start-sui-generatori): dove vanno i
+														   // valori; nullptr se nessuno lo usa piu'. Non lo tiene vivo
+  bool sospeso=false;                                      // fermo a un yield: il canale e' pieno
   vector<channelObj*> tenuti;                              // i canali di cui tiene un elemento, dopo un Eof (change canali)
 #ifdef _WIN32
   std::thread os;
@@ -177,21 +180,35 @@ static void cediTurno(){
 
 // chi ha il turno rimette in coda f, che stava in un'attesa interna
 static void sveglia(filo* f){
+  if (f==nullptr) return;
   chiuso l(theLucchetto);
   if (f->interna) inCoda(f);
+}
+// prima di dire che nessuno puo' andare avanti: un generatore fermo su un canale che nessuno usa piu' puo' finire
+static void cercaAbbandonati(){
+  if (theAspettaTutti!=nullptr || std::none_of(theFili.begin(),theFili.end(),[](filo* f){return f->sospeso;})) return;
+  {chiuso l(theLucchetto);if (!thePronti.empty() || theEsterni!=0) return;}
+  stdGC().collect();
+}
+// chi ha il turno sta per lasciarlo, addormentandosi o finendo. Se tutti gli altri dormono nessuno li svegliera'
+static void nessunoVaAvanti(){
+  if (!thePronti.empty() || theEsterni!=0) return;
+  if (thePrincipale.interna && theAspettaTutti==nullptr) {thePrincipale.stallo=true;inCoda(&thePrincipale);return;}
+  // alla fine del programma: prima i generatori che nessuno legge, che si fermano senza errori
+  bool sospesi=std::any_of(theFili.begin(),theFili.end(),[](filo* f){return f->interna && f->sospeso;});
+  for (filo* f:theFili) if (f->interna && (f->sospeso || !sospesi)) {f->stallo=true;inCoda(f);}
 }
 // aspetta che un altro thread faccia sveglia(me). Se nessuno puo' piu' andare avanti l'errore e' del principale; quando
 // il principale aspetta soltanto la fine degli altri, e' di loro
 static void dormiInterno(){
   filo* me=ilMioFilo;
+  cercaAbbandonati();
+  if (me->sospeso && me->canale==nullptr) return;
   {
 	chiuso l(theLucchetto);
 	me->s.scambia();
 	me->interna=true;
-	if (thePronti.empty() && theEsterni==0) {
-	  if (thePrincipale.interna && theAspettaTutti==nullptr) {thePrincipale.stallo=true;inCoda(&thePrincipale);}
-	  else for (filo* f:theFili) if (f->interna) {f->stallo=true;inCoda(f);}
-	}
+	nessunoVaAvanti();
 	passa();
 	attendiTurno(me,l);
   }
@@ -585,6 +602,8 @@ static void testaFinita(interp& in){
 }
 
 static void restituisciTenuti(filo* f);
+static void spedisciTutti(filo* me);
+static void canaleFinito(filo* me);
 static void svegliaChiAspetta(threadObj* t){
   for (filo* f:t->aspettano) sveglia(f);
   if (theAspettaTutti!=nullptr) sveglia(theAspettaTutti);
@@ -603,7 +622,8 @@ static void corpoDelFilo(filo* me){
 	obj* f=me->in->stack[0];
 	if (me->perNome) f->callPerNome(me->n,*me->in);
 	else f->call(me->n,*me->in);
-	t->risultato=me->in->stack[0];
+	if (me->canale!=nullptr) spedisciTutti(me);
+	else t->risultato=me->in->stack[0];
   } catch (const filoFermato&) {
   } catch (...) {
 	e=std::current_exception();
@@ -625,14 +645,16 @@ static void corpoDelFilo(filo* me){
   thePilaProcVars.liberaTutti();thePilaFuncVars.liberaTutti();thePilaMethVars.liberaTutti();thePilaMethFuncVars.liberaTutti();
   theFili.erase(std::find(theFili.begin(),theFili.end(),me));
   theUsciti.push_back(me);
+  canaleFinito(me);
   restituisciTenuti(me);
   svegliaChiAspetta(t);
   if (t->errore==nullptr) t->unlock(); else theFalliti.push_back(t);   // con un errore lo tiene chi scrive quelli non chiesti
   filo* padre=inTesta?me->padre:nullptr;
   if (inTesta) fineTesta(me);
+  if (padre==nullptr) cercaAbbandonati();
   chiuso l(theLucchetto);
   me->s.scambia();
-  if (padre!=nullptr) dai(padre); else passa();
+  if (padre!=nullptr) dai(padre); else {nessunoVaAvanti();passa();}
 }
 
 #ifndef _WIN32
@@ -696,6 +718,7 @@ static procObj* daLanciare(obj* f,int n,interp& in,bool perNome){
   return p;
 }
 
+static obj* nuovoCanaleDi(filo* f,procObj* p);
 void pcodeStart::exec(interp& in) const {
   filo* me=ilMioFilo;
   if (me->testa) throw domain_error("start: not allowed while the arguments of another start are evaluated");
@@ -708,7 +731,7 @@ void pcodeStart::exec(interp& in) const {
 	throw domain_error("start: a thread cannot take a variable by reference");
   procObj* p=daLanciare(in.stack[base],n,in,perNome);
   int ultimo=0;
-  if (leggiTesta(p,ultimo)) throw domain_error("start: "+p->print()+" is a generator");
+  const bool generatore=leggiTesta(p,ultimo);
   threadType* tt=theThreadType;
   if (p->procType()==2) tt=new threadType(static_cast<funcObj*>(p)->tipoRisultato());
   lockgc_ptr<obj> tieni{tt};
@@ -740,7 +763,8 @@ void pcodeStart::exec(interp& in) const {
   f->s.corrente=f->in.get();
   lockgc_ptr<threadObj> t{new threadObj(tt,p,f)};
   f->t=t.get();
-  try {creaFilo(f);} catch (...) {t->f=nullptr;throw;}
+  lockgc_ptr<obj> canale{generatore?nuovoCanaleDi(f,p):nullptr};
+  try {creaFilo(f);} catch (...) {t->f=nullptr;canaleFinito(f);throw;}
   nuovo.release();
   t->lock();                                               // finche' gira, o ha un errore che nessuno ha chiesto
   theFili.push_back(f);
@@ -755,7 +779,7 @@ void pcodeStart::exec(interp& in) const {
   if (t->finito() && f->erroreTesta) {std::swap(e,f->erroreTesta);}
   in.stack.resize(base+1);
   in.sp=base;
-  in.stack[base]=t.get();
+  in.stack[base]=generatore?canale.get():t.get();
   if (e) std::rethrow_exception(e);
 }
 
@@ -937,10 +961,17 @@ public:
   std::deque<obj*> coda;
   vector<pair<filo*,obj*>> tenuti;
   vector<filo*> lettori,scrittori;                         // chi aspetta, in ordine di arrivo
+  // il canale di start su un generatore: chi lo riempie, e il suo thread, che ha l'errore del corpo
+  filo* generatore=nullptr;
+  threadObj* produttore=nullptr;
   channelObj(channelType* t,size_t n):tipoC{t},posti{n}{}
-  virtual ~channelObj(){for (auto& x:tenuti) stacca(x.first);}
+  virtual ~channelObj(){
+	for (auto& x:tenuti) stacca(x.first);
+	if (generatore!=nullptr) {generatore->canale=nullptr;sveglia(generatore->sospeso?generatore:nullptr);}   // nessuno lo legge piu'
+  }
   virtual void trace(Tracer& t) override {
 	t(tipoC);
+	if (produttore!=nullptr) t(produttore);
 	for (obj* o:coda) t(o);
 	for (auto& x:tenuti) t(x.second);
   }
@@ -983,8 +1014,13 @@ public:
   // aspetta un valore per questo thread; false: il canale e' chiuso e non ne arriveranno altri
   bool aspettaValore(const char* chi){
 	fuoriDaOwn(chi);
+	if (produttore!=nullptr) produttore->chiesto=true;     // un errore piu' avanti lo avra' chi ci arriva; se nessuno ci arriva, senza
+														   // start non sarebbe mai successo, e non si scrive alla fine
 	while (mioTenuto()==tenuti.end() && coda.empty()) {
-	  if (chiuso_ && tenuti.empty()) return false;
+	  if (chiuso_ && tenuti.empty()) {
+		if (produttore!=nullptr) rilanciaDaThread(produttore);   // l'errore del corpo, a ogni lettore
+		return false;
+	  }
 	  aspetta(lettori);
 	}
 	return true;
@@ -1021,7 +1057,9 @@ public:
 	  aspetta(scrittori);
 	  controllaAperto();
 	}
-	v=o.get();
+	metti(o.get());
+  }
+  void metti(obj* v){                                      // c'e' posto: il valore si cede ed entra
 	if (v->cessione()!=obj::COMUNE) try {
 	  struct cessione c(nuovaCessione("sent to a channel",*interpCorrente),theFiloId,0,false);
 	  c.esegui([&](const std::function<void(obj*&)>& f){f(v);});
@@ -1030,13 +1068,64 @@ public:
 	else coda.push_back(v);
 	svegliaUno(lettori);
   }
-  void chiudi(){
+  void chiudi(){                                           // Close
+	if (produttore!=nullptr) {produttore->chiesto=true;produttore=nullptr;}
+	finito();
+  }
+  void finito(){
 	if (chiuso_) return;
 	chiuso_=true;
 	svegliaTutti(lettori);
 	svegliaTutti(scrittori);
   }
 };
+// --- start su un generatore (change start-sui-generatori)
+
+static obj* nuovoCanaleDi(filo* f,procObj* p){
+  obj* e=static_cast<const generatorType*>(static_cast<funcObj*>(p)->tipoRisultato())->elem();
+  lockgc_ptr<channelType> t{new channelType(e)};
+  channelObj* c=new channelObj(t.get(),100);               // con pochi posti i thread si danno il cambio a ogni valore
+  c->generatore=f;c->produttore=f->t;
+  f->canale=c;
+  return c;
+}
+static bool nessunoLegge(filo* me){return me->canale==nullptr || me->canale->chiuso_;}
+// il corpo del thread: ogni yield spedisce. Il canale puo' sparire in ogni attesa: si guarda sempre da me->canale
+static void spedisciTutti(filo* me){
+  interp& in=*me->in;
+  generatorObj* g=static_cast<generatorObj*>(in.stack[0]);
+  while (g->prossimo(in,"start")) {
+	lockgc_ptr<obj> v{g->prendi()};
+	struct riga {                                          // la cessione dice la riga di yield
+	  interp& in;pcodeProgram* prg;int pc;
+	  riga(interp& i,generatorObj* g):in{i},prg{i.prg},pc{i.pc}{in.prg=g->prg;in.pc=g->pcYield;}
+	  ~riga(){in.prg=prg;in.pc=pc;}
+	} r{in,g};
+	try {
+	  while (!nessunoLegge(me) && me->canale->quanti()>=me->canale->posti) {
+		me->sospeso=true;
+		me->canale->scrittori.push_back(me);
+		struct fine {filo* me;~fine(){
+		  me->sospeso=false;
+		  if (me->canale!=nullptr) {auto& s=me->canale->scrittori;s.erase(std::remove(s.begin(),s.end(),me),s.end());}
+		}} f{me};
+		try {dormiInterno();} catch (const domain_error&) {return;}     // tutti aspettano, e il programma e' finito
+	  }
+	  if (nessunoLegge(me)) return;
+	  me->canale->metti(v.get());
+	} catch (const filoFermato&) {throw;
+	} catch (...) {thePosizioneErrore.registra(in.prg,in.pc);throw;}    // un valore che non si puo' cedere
+	if (nessunoLegge(me)) return;
+  }
+}
+static void canaleFinito(filo* me){
+  channelObj* c=me->canale;
+  if (c==nullptr) return;
+  me->canale=nullptr;
+  c->generatore=nullptr;
+  if (c->chiuso_) me->t->chiesto=true;                     // chi l'ha chiuso non aspetta altro, nemmeno un errore
+  c->finito();
+}
 static void restituisciTenuti(filo* f){
   vector<channelObj*> v;
   v.swap(f->tenuti);

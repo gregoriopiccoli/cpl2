@@ -6575,6 +6575,15 @@ struct Esec {
       codaOk=false;
     }
     if (filo) {                           // il corpo gira nel thread: niente effetti, niente post
+      if (g.generatore) {                 // change start-sui-generatori: un canale del tipo di yield
+        threadNuovo.dich.reset();
+        if (risTs && risTs->cls=="#generator" && risTs->args.size()==1 && risTs->args[0].t!=T_UNK && qual.empty() && !(g.risPar>=0 && !targs)) {
+          TipoS C=*risTs; C.t=T_OTHERN; C.cls="#channel";
+          threadNuovo.dich=make_shared<const TipoS>(C); threadNuovo.marchioEsatto=true;
+        }
+        push(vNil());
+        return;
+      }
       TipoS T; T.t=T_OTHERN; T.cls="#thread";
       if (g.func) { TipoS e; e.t=ris; e.cls=risCls; T.args.push_back(risTs?*risTs:e); }
       threadNuovo.dich=make_shared<const TipoS>(T);
@@ -8076,9 +8085,13 @@ struct Esec {
       const Val& a=cima((int)j);
       if (a.opaco && (j<n || a.ric)) { const Val& o=j<n?a:*a.ric; if (o.radice!=voceNessuna) { scrivo(o.radice); contenutoDi(o); } }
     }
-    TipoS T; T.t=T_OTHERN; T.cls="#thread";
-    threadNuovo=vOpacoDi("#thread");
-    threadNuovo.dich=make_shared<const TipoS>(T);       // un thread, non si sa di che tipo e' il risultato
+    const int che=nuovoDaStart(callee);
+    if (che<0) { threadNuovo=vOpaco(); threadNuovo.approx=true; assumi(tagE(threadNuovo,3)); }      // un thread o un canale
+    else {
+      TipoS T; T.t=T_OTHERN; T.cls="#thread";
+      threadNuovo=vOpacoDi(che?"#channel":"#thread");
+      if (!che) threadNuovo.dich=make_shared<const TipoS>(T);       // un thread, non si sa di che tipo e' il risultato
+    }
     if (callee.bi<0) obbligoStart(callee);
     else obbligoFisso("start of "+firmeBI[callee.bi].nome,0,"start: only a func, a proc or a method written in cpl2 can be started, not <"+firmeBI[callee.bi].testo+" -- built-in>");
     if (callee.bi<0 && (!callee.func.empty() || !callee.metodo.empty() || !callee.generica.empty()) && !eDone(callee.metodo)) {
@@ -8095,6 +8108,15 @@ struct Esec {
     cedi();
     nuovoOggetto(threadNuovo);
     push(threadNuovo);
+  }
+  // change start-sui-generatori: 1 start da' un canale (un generatore), 0 un thread, -1 non si sa che cosa si lancia
+  int nuovoDaStart(const Val& c){
+    string n=!c.effF.empty()?c.effF:!c.func.empty()?c.func:!c.metodo.empty()?c.metodo:c.generica;
+    Modulo* q=c.modF?c.modF:M;
+    if (n.empty() || q->esito!=0) return -1;
+    InModulo g(q);
+    auto i=unitaPerNome.find(n);
+    return i==unitaPerNome.end()?-1:unita[i->second].generatore;
   }
   // le variabili di modulo che f usa, anche attraverso le chiamate: costanti (non contano fra gli effetti) o shared
   void obbligoStart(const Val& c){

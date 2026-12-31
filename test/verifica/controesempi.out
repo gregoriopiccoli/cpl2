@@ -389,3 +389,11 @@ canali:54: s: value <channel[int]> is not compatible with type channel[str]
 canali:59: j: channels have no key
 canali:69: the left operand of + is nil
 canali:69: integer overflow
+1
+2
+3
+start_generatori:33: c: value <channel[int!]> is not compatible with type channel[str]
+start_generatori:36: t: value <channel[int!]> is not compatible with type thread
+start_generatori:39: pre failed
+start_generatori:10: 'libera' is not shared: a thread cannot use it
+start_generatori:46: k: channels have no key
