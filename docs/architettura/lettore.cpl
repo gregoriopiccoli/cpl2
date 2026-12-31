@@ -1,5 +1,5 @@
 -- legge un'architettura (.arch): i nodi, e per ogni occorrenza una scheda con quello che ne segue. Lo usano leggi e verifica
-import file
+import file, os, param
 
 const str! VIRG := Chr(34)
 const array[str]! PAROLE := ["role", "field", "operation", "rule", "law"]
@@ -11,7 +11,9 @@ class Riga
 end
 class Nodo
   var str! genere := ""
-  var str! nome := ""
+  var str! nome := ""                 -- quello pieno: MVC, o design.MVC se viene da un altro file
+  var str! corto := ""
+  var any file := nil                 -- il FileArch dove e' scritto
   var int! n := 0
   var array[str]! basi := []          -- pattern: le basi; occorrenza: i pattern; con il parametro: Weak[Articoli]
   var str! famiglia := ""             -- occurrence Casi(ConItem) of ...: da quale occorrenza deriva
@@ -22,14 +24,25 @@ class Nodo
   var int! testo := 0                 -- righe di testo libero
   var array[Riga]! righe := []
 end
+-- un file .arch. Le regole sono quelle degli import di cpl2: il nome pieno parte dalla cartella in cui si e' cominciato a cercare
+class FileArch
+  var str! nome := ""                 -- "" per quello chiesto, se no design, comuni.mvc
+  var str! percorso := ""
+  var str! radice := ""               -- la cartella da cui partono i nomi pieni, con la barra
+  var bool! aperto := true            -- lo si sta ancora leggendo
+  var dict[any]! simboli := {}        -- import: il nome scritto -> il file
+  var dict[str]! presi := {}          -- from: il nome scritto -> quello pieno
+end
+var array[any]! letti := []           -- i file letti, prima quello chiesto
 var dict[any]! nodi := {}
 var array[Nodo]! tutti := []
 var int! errori := 0
 var dict[any]! detti := {}
 
-proc errore(int! n, str! m)
-  var str! e := "  riga " + Str(n) + ": " + m
-  if not detti.Has(e)
+var bool! muto := false                -- le occorrenze importate si controllano leggendo il loro file
+proc errore(any f, int! n, str! m)
+  var str! e := "  " + iif(f.nome = "", "", f.nome + ", ") + "riga " + Str(n) + ": " + m
+  if not muto and not detti.Has(e)
     ? e
     detti[e] := true
     errori := errori + 1
@@ -104,9 +117,156 @@ func int! dove(array[str]! t, str! x) pure
   end
 end
 
+-- i nomi. Un concetto comincia con le virgolette: "transaction, e da un altro file "gestionale.transaction
+func str! pieno(any f, str! x)
+  var str! p := iif(f.nome = "", "", f.nome + ".")
+  var int! v := x.At(VIRG)
+  result := iif(v < 0, p + x, VIRG + p + x.Left(iif(v < 0, 0, v)) + x.Substr(iif(v < 0, 0, v) + 1))
+end
+-- il nome pieno di quello che in f si scrive x; "" se non c'e'
+func str! cerca(any f, str! x)
+  result := iif(f.presi.Has(x), f.presi.Get(x), "")
+  if nodi.Has(pieno(f, x)) and nodi[pieno(f, x)].file = f
+    result := pieno(f, x)
+  end
+  for each any g, str! s in f.simboli with x.Left(s.Len + 1) = s + "." while result = ""
+    result := cerca(g, x.Substr(s.Len + 1))
+  end
+  if result <> "" and nodi[result].genere = "architecture"
+    result := ""
+  end
+end
+func str! nomeDi(any f, int! n, str! x)
+  result := cerca(f, x)
+  if result = ""
+    result := pieno(f, x)
+    if nodi.Has(result) and result.At(".") > 0 and nodi[result].genere <> "architecture"      -- lo importa un altro file
+      errore(f, n, detto(x) + ": manca import " + nodi[result].file.nome)
+    end
+  end
+end
+
+func str! cartellaDi(str! p) pure
+  var int! i := p.RAt("/")
+  result := iif(i < 0, "", p.Left(iif(i < 0, 0, i + 1)))
+end
+func str! conBarre(str! nome) pure
+  result := nome
+  while result.At(".") >= 0
+    result := metti(result, ".", "/")
+  end
+end
+-- lo stesso file scritto in due modi: ./a/../b.arch
+func str! assoluto(str! p)
+  var str! resto := iif(p.Left(1) = "/", p, os.Cd() + "/" + p) + "/"
+  result := ""
+  while resto <> ""
+    var int! i := resto.At("/")
+    var str! x := resto.Left(iif(i < 0, 0, i))
+    resto := resto.Substr(iif(i < 0, 0, i) + 1)
+    if x = ".."
+      result := result.Left(iif(result.RAt("/") < 0, 0, result.RAt("/")))
+    elseif x <> "" and x <> "."
+      result := result + "/" + x
+    end
+  end
+end
+-- prima dalla cartella di chi importa in giu', poi da quella di questo programma: li' stanno i pattern comuni
+func any importa(any f, int! n, str! nome)
+  result := nil
+  var str! casa := param.WorkingPath()
+  var str! prima := iif(f.nome.RAt(".") < 0, "", f.nome.Left(iif(f.nome.RAt(".") < 0, 0, f.nome.RAt(".") + 1)))
+  var str! p := f.radice + conBarre(prima + nome) + ".arch"
+  var FileArch! g := FileArch()
+  g.nome := prima + nome
+  g.radice := f.radice
+  g.percorso := p
+  if not file.Exist(p)
+    g.nome := nome
+    g.radice := casa
+    g.percorso := casa + conBarre(nome) + ".arch"
+  end
+  if not file.Exist(g.percorso)
+    errore(f, n, "import " + nome + ": non trovo " + p + iif(g.percorso = p, "", ", ne' " + g.percorso))
+  else
+    for each any x in letti while result = nil with assoluto(x.percorso) = assoluto(g.percorso)
+      result := x
+    end
+    if result = nil and (exists any x in letti : x.nome = g.nome)
+      errore(f, n, "import " + nome + ": " + g.nome + " e' gia' un altro file")
+    elseif result = nil
+      leggi(g)
+      result := g
+    elseif result.aperto
+      errore(f, n, "import " + nome + ": i due file si importano a vicenda")
+      result := nil
+    end
+  end
+end
+-- import a, b.c       from a import X, "concetto"
+proc istruzioneImport(any f, int! n, array[str]! t)
+  if t[0] = "import"
+    if t.Len = 1
+      errore(f, n, "import: che cosa?")
+    end
+    for each str! m in elenco(coda(t, 1))
+      f.simboli[m] := importa(f, n, m)
+      if f.simboli[m] = nil
+        f.simboli.Remove(m)
+      end
+    end
+  elseif t.Len < 4 or t[2] <> "import"
+    errore(f, n, "si scrive: from file import Nome, Nome")
+  else
+    var any g := importa(f, n, t[1])
+    for each str! x in elenco(coda(t, 3)) with g <> nil
+      if cerca(g, x) = ""
+        errore(f, n, t[1] + " non ha " + detto(x))
+      elseif f.presi.Has(x)
+        errore(f, n, detto(x) + " c'e' gia'")
+      else
+        f.presi[x] := cerca(g, x)
+      end
+    end
+  end
+end
+func str! detto(str! x) pure
+  result := x + iif(x.At(VIRG) < 0, "", VIRG)
+end
+-- finita la lettura: al posto dei nomi scritti, quelli pieni
+proc risolvi(Nodo! x)
+  var any f := x.file
+  if x.genere = "pattern" or x.genere = "occurrence"
+    for each str! b, int! i in x.basi
+      var int! q := b.At("[")
+      x.basi[i] := iif(q < 0, nomeDi(f, x.n, b), "")
+      if q > 0
+        x.basi[i] := nomeDi(f, x.n, b.Left(iif(q < 0, 0, q))) + "[" + nomeDi(f, x.n, b.Substr(iif(q < 0, 0, q) + 1).Left(iif(b.Len - q - 2 < 0, 0, b.Len - q - 2))) + "]"
+      end
+    end
+  end
+  x.famiglia := iif(x.famiglia = "", "", nomeDi(f, x.n, x.famiglia))
+  x.tipoPar := iif(x.tipoPar = "", "", nomeDi(f, x.n, x.tipoPar))
+  x.perChi := iif(x.perChi = "" or x.perChi = "field" or x.perChi = "operation", x.perChi, nomeDi(f, x.n, x.perChi))
+  for each Riga! r in x.righe with r.parola = "field" or r.parola = "operation"
+    var array[str]! t := []
+    for each str! y, int! i in r.t
+      if y.Left(1) <> VIRG
+        t.Append(y)
+      elseif i > 0 and r.t[i - 1].Right(1) = "."            -- gestionale."transaction"
+        t[t.Len - 1] := nomeDi(f, r.n, r.t[i - 1] + y)
+      else
+        t.Append(nomeDi(f, r.n, y))
+      end
+    end
+    r.t := t
+  end
+end
+
 -- lettura: quattro contenitori, cinque istruzioni dentro
-proc apri(array[str]! t, int! n, array[Nodo]! pila)
+proc apri(any f, array[str]! t, int! n, array[Nodo]! pila)
   var Nodo! x := Nodo()
+  x.file := f
   x.genere := t[0]
   x.n := n
   var array[str]! r := coda(t, 1)
@@ -133,25 +293,29 @@ proc apri(array[str]! t, int! n, array[Nodo]! pila)
         r := [y for each str! y, int! i in r with i < 1 or i > 3]
       end
       if r.Len < 3 or r[1] <> "of"
-        errore(n, "occurrence " + r[0] + ": manca of")
+        errore(f, n, "occurrence " + r[0] + ": manca of")
       else
         x.basi := elenco(coda(r, 2))
       end
     else
       x.nome := r[0]
   end
-  if nodi.Has(x.nome)
-    errore(n, x.nome + " c'e' gia'")
+  x.corto := x.nome
+  x.nome := pieno(f, x.corto)
+  if nodi.Has(x.nome) or f.presi.Has(x.corto)
+    errore(f, n, x.corto + " c'e' gia'")
   end
   nodi[x.nome] := x
   tutti.Append(x)
   pila.Append(x)
 end
-proc leggi(str! nome)
+proc leggi(any io)
+  letti.Append(io)
   var file.File! f := file.File()
-  f.Open(nome)
+  f.Open(io.percorso)
   var array[Nodo]! pila := []
   var int! n := 0
+  var bool! cominciato := false
   var bool! testo := false            -- il testo di un concept va dall'intestazione alla prima riga vuota
   while not f.Eof()
     var str! s := f.Read()
@@ -164,21 +328,28 @@ proc leggi(str! nome)
     elseif t[0] = "end" and t.Len = 1
       testo := false
       if pila.Len = 0
-        errore(n, "end di troppo")
+        errore(io, n, "end di troppo")
       else
         pila.Remove(pila.Len - 1)
       end
     elseif testo
       pila[pila.Len - 1].testo := pila[pila.Len - 1].testo + 1
       if exists str! p in PAROLE : p = t[0]
-        errore(n, "'" + t[0] + "' dentro il testo: manca una riga vuota prima?")
+        errore(io, n, "'" + t[0] + "' dentro il testo: manca una riga vuota prima?")
+      end
+    elseif t[0] = "import" or t[0] = "from"
+      if cominciato
+        errore(io, n, t[0] + " va all'inizio del file")
+      else
+        istruzioneImport(io, n, t)
       end
     elseif t[0] = "architecture" or t[0] = "pattern" or t[0] = "concept" or t[0] = "occurrence"
       if pila.Len > 0 and (pila[pila.Len - 1].genere <> "architecture" or t[0] = "architecture")
-        errore(n, t[0] + " dentro " + pila[pila.Len - 1].genere + " " + pila[pila.Len - 1].nome + ": manca end?")
+        errore(io, n, t[0] + " dentro " + pila[pila.Len - 1].genere + " " + pila[pila.Len - 1].nome + ": manca end?")
       end
-      apri(t, n, pila)
+      apri(io, t, n, pila)
       testo := t[0] = "concept"
+      cominciato := true
     else
       var Riga! r := Riga()
       r.n := n
@@ -189,26 +360,27 @@ proc leggi(str! nome)
       r.parola := t[0]
       r.t := coda(t, 1)
       if not (exists str! p in PAROLE : p = r.parola) or pila.Len = 0
-        errore(n, "non capisco: " + s.Trim())
+        errore(io, n, "non capisco: " + s.Trim())
       else
         pila[pila.Len - 1].righe.Append(r)
       end
     end
   end
   f.Close()
+  io.aperto := false
   if pila.Len > 0
-    errore(n, pila[pila.Len - 1].genere + " " + pila[pila.Len - 1].nome + ": manca end")
+    errore(io, n, pila[pila.Len - 1].genere + " " + pila[pila.Len - 1].nome + ": manca end")
   end
 end
 
 -- i pattern di un'occorrenza, basi comprese, dalla piu' generale
-proc catena(str! nome, int! n, array[str]! fatti)
+proc catena(str! nome, any f, int! n, array[str]! fatti)
   var str! p := iif(nome.At("[") < 0, nome, nome.Left(iif(nome.At("[") < 0, 0, nome.At("["))))
   if not nodi.Has(p) or nodi[p].genere <> "pattern"
-    errore(n, "il pattern " + p + " non c'e'")
+    errore(f, n, "il pattern " + p + " non c'e'")
   else
     for each str! b in nodi[p].basi
-      catena(b, n, fatti)
+      catena(b, nodi[p].file, nodi[p].n, fatti)
     end
     if dove(fatti, p) < 0
       fatti.Append(p)
@@ -262,20 +434,20 @@ class Scheda
 end
 var dict[any]! schede := {}
 
-proc usaConcetti(Nodo! o, Scheda! s, Riga! r)
+proc usaConcetti(Nodo! o, any f, Scheda! s, Riga! r)
   for each str! c, int! i in r.t with c.Left(1) = VIRG
     if not nodi.Has(c)
-      errore(r.n, "il concetto " + c + VIRG + " non c'e'")
+      errore(f, r.n, "il concetto " + c + VIRG + " non c'e'")
     else
       var array[str]! dopo := coda(r.t, i + 1)
       if r.parola = "field"
         var int! dati := 1 + iif(dopo.Len > 0 and unito(dopo, " ").Left(1) = "(", elenco([x for each str! x in dopo with x <> "(" and x <> ")"]).Len, 0)
         if nodi[c].parametri <> dati
-          errore(r.n, c + VIRG + " vuole " + Str(nodi[c].parametri) + " campi, qui sono " + Str(dati))
+          errore(f, r.n, c + VIRG + " vuole " + Str(nodi[c].parametri) + " campi, qui sono " + Str(dati))
         end
       end
       if nodi[c].perChi <> r.parola and dove(s.pattern, nodi[c].perChi) < 0
-        errore(r.n, c + VIRG + " e' per " + nodi[c].perChi + ", ma " + o.nome + " e' " + unito(o.basi, ", "))
+        errore(f, r.n, c + VIRG + " e' per " + nodi[c].perChi + ", ma " + o.nome + " e' " + unito(o.basi, ", "))
       end
       if dove(s.concetti, c) < 0
         s.concetti.Append(c)
@@ -287,10 +459,10 @@ proc raccogli(Nodo! o)
   var Scheda! s := Scheda()
   schede[o.nome] := s
   for each str! b in o.basi
-    catena(b, o.n, s.pattern)
+    catena(b, o.file, o.n, s.pattern)
   end
   if o.famiglia <> "" and not schede.Has(o.famiglia)
-    errore(o.n, o.nome + ": la famiglia " + o.famiglia + " non c'e' prima di qui")
+    errore(o.file, o.n, o.nome + ": la famiglia " + o.famiglia + " non c'e' prima di qui")
   end
   var array[any]! fonti := [nodi[p] for each str! p in s.pattern]
   fonti.Append(o)
@@ -305,14 +477,14 @@ proc raccogli(Nodo! o)
       switch r.parola
         case "role"
           if qui and not s.ruoli.Has(r.t[0])
-            errore(r.n, unito(o.basi, ", ") + " non ha il ruolo " + r.t[0])
+            errore(x.file, r.n, unito(o.basi, ", ") + " non ha il ruolo " + r.t[0])
           end
-          s.ruoli[r.t[0]] := metti(metti(unito(coda(r.t, 1), " "), "{NAME}", o.nome.Upper()), "{Name}", o.nome) + iif(qui, "     (scritto qui)", "")
+          s.ruoli[r.t[0]] := metti(metti(unito(coda(r.t, 1), " "), "{NAME}", o.corto.Upper()), "{Name}", o.corto) + iif(qui, "     (scritto qui)", "")
         case "field"
           var int! a := dove(r.t, ":=")
           if a > 0 and r.t[a + 1].Left(5) <> "owner"
             if qui and not s.campi.Has(r.t[0])
-              errore(r.n, "nessun pattern chiede " + r.t[0])
+              errore(x.file, r.n, "nessun pattern chiede " + r.t[0])
             end
             s.campi[r.t[0]] := unito(coda(r.t, a + 1), " ")
           elseif a < 0 and not qui
@@ -331,22 +503,22 @@ proc raccogli(Nodo! o)
           s.regole.Append(iif(r.nega, "not ", "") + unito(r.t, " "))
       end
       if r.parola = "field" or r.parola = "operation"
-        usaConcetti(o, s, r)
+        usaConcetti(o, x.file, s, r)
       end
     end
   end
   -- "class", "some class", niente: il pattern non sa il nome, lo deve dare l'occorrenza
   for each str! k in s.ruoli.Keys() with (exists str! x in ["", "class", "module", "event", "some class", "some module", "some event", "one class"] : x = s.ruoli[k]) or s.ruoli[k].At(" for each ") > 0
-    errore(o.n, o.nome + ": il ruolo " + k + " e' vuoto")
+    errore(o.file, o.n, o.nome + ": il ruolo " + k + " e' vuoto")
   end
   for each str! k in s.ruoli.Keys()
     var array[str]! quali := elenco([x for each str! x in token(s.ruoli[k]) with x <> "(" and x <> "scritto" and x <> "qui" and x <> ")"])
     if quali.Len > 1 and not (exists any p in s.pattern : exists Riga! r in nodi[p].righe : r.parola = "role" and r.t[0] = k and (dove(r.t, "some") > 0 or dove(r.t, "each") > 0))
-      errore(o.n, o.nome + ": il ruolo " + k + " e' uno solo")
+      errore(o.file, o.n, o.nome + ": il ruolo " + k + " e' uno solo")
     end
   end
   for each str! c in s.campi.Keys() with s.campi[c] = ""
-    errore(o.n, o.nome + ": manca " + c)
+    errore(o.file, o.n, o.nome + ": manca " + c)
   end
   for each str! c in s.concetti
     for each Riga! r in nodi[c].righe with r.parola = "rule"
@@ -354,7 +526,7 @@ proc raccogli(Nodo! o)
     end
     for each str! ruolo in s.ruoli.Keys() with ruolo.At(".") < 0
       if not (exists Riga! r in nodi[c].righe : r.parola = "role" and r.t[0] = ruolo)
-        errore(nodi[c].n, c + VIRG + " / " + ruolo + ": nessuno ha detto che cosa fare (" + o.nome + ")")
+        errore(nodi[c].file, nodi[c].n, c + VIRG + " / " + ruolo + ": nessuno ha detto che cosa fare (" + o.nome + ")")
       end
     end
   end
@@ -362,21 +534,21 @@ end
 proc controllaPadre(Nodo! o)
   var str! p := padre(o)
   if p <> "" and not schede.Has(p)
-    errore(o.n, o.nome + ": " + p + " non c'e'")
+    errore(o.file, o.n, o.nome + ": " + p + " non c'e'")
   elseif p <> ""
     for each str! b in schede[o.nome].pattern with nodi[b].tipoPar <> "" and dove(schede[p].pattern, nodi[b].tipoPar) < 0
-      errore(o.n, o.nome + ": " + b + " vuole un " + nodi[b].tipoPar + ", " + p + " non lo e'")
+      errore(o.file, o.n, o.nome + ": " + b + " vuole un " + nodi[b].tipoPar + ", " + p + " non lo e'")
     end
     var bool! gruppo := schede[o.nome].campi.Has("group")
     var int! mia := (iif(gruppo, schede[o.nome].Campo("group"), schede[o.nome].Chiave())).Len
     var array[str]! sua := schede[p].Chiave()
     if iif(gruppo, mia <> sua.Len, mia < sua.Len)
-      errore(o.n, o.nome + ": la chiave di " + p + " e' (" + unito(sua, ", ") + "), " + Str(sua.Len) + " campi, qui " + Str(mia))
+      errore(o.file, o.n, o.nome + ": la chiave di " + p + " e' (" + unito(sua, ", ") + "), " + Str(sua.Len) + " campi, qui " + Str(mia))
     end
   end
 end
-func int! quanti(str! genere)
-  result := ([x for each Nodo! x in tutti with x.genere = genere]).Len
+func int! quanti(str! genere, str! da := "")
+  result := ([x for each Nodo! x in tutti with x.genere = genere and x.file.nome = da]).Len
 end
 proc mostra(Nodo! o)
   var Scheda! s := schede[o.nome]
@@ -396,12 +568,25 @@ proc mostra(Nodo! o)
   ? "   ", s.regole.Len, " regole"
 end
 
+-- un'occorrenza scritta nel file chiesto, e non in uno importato
+func bool! mia(any o)
+  result := o.genere = "occurrence" and o.file.nome = ""
+end
 proc tuttoQuanto(str! nome)
-  leggi(nome)
+  var FileArch! f := FileArch()
+  f.percorso := nome
+  f.radice := cartellaDi(nome)
+  leggi(f)
+  for each Nodo! x in tutti
+    risolvi(x)
+  end
   for each Nodo! o in tutti with o.genere = "occurrence"
+    muto := not mia(o)
     raccogli(o)
   end
   for each Nodo! o in tutti with o.genere = "occurrence"
+    muto := not mia(o)
     controllaPadre(o)
   end
+  muto := false
 end

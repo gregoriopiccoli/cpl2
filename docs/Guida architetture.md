@@ -86,6 +86,8 @@ Una regola violata comincia con `NO`, dice chi la viola e perché la regola c'è
 | `concept "nome"` | un significato che attraversa i ruoli |
 | `occurrence Nome of Pattern` | un caso vero, in un programma. Sta fuori da `architecture` |
 
+Prima dei contenitori può esserci `import`, per usare quello che è scritto in un altro file (3.5).
+
 **Cinque istruzioni**, che stanno dentro:
 
 | | nel pattern | nel concetto | nell'occorrenza |
@@ -177,6 +179,34 @@ end
 
 Una tabella di righe non sta *accanto* al database: è come il database è fatto in quel caso. Se fosse un ruolo in più, "solo BO usa DB" non varrebbe per lei. Se è una parte
 (`DB.Rows`) le regole arrivano da sole. Si aggiunge un ruolo quando c'è un partecipante nuovo, si divide quando lo stesso partecipante è fatto di più pezzi.
+
+### 3.5 Usare un altro file: `import`
+
+I pattern comuni si scrivono una volta e si usano in ogni programma. Le due forme sono quelle di cpl2, e vanno all'inizio del file:
+
+```arch
+import design                                   -- i nomi si scrivono con il punto: design.MVC
+from design import DocumentMVC, EventMVP        -- questi si scrivono da soli
+
+architecture Progetti
+  pattern LinkedViews(DocumentMVC)
+    role Shared class
+    rule View not knows View
+  end
+end
+occurrence Scheda of design.EventMVP
+  ...
+end
+```
+
+- Si importano pattern, concetti e occorrenze. Un concetto si scrive `gestionale."transaction"`, oppure `from gestionale import "transaction"`.
+- Un'occorrenza importata può essere la famiglia o il parametro di una nuova: `occurrence CasiDUso(design.DocumentiDiItem) of design.DocumentOfItemsMVC`,
+  `occurrence FigureCasi(design.Figure) of design.ItemViews[CasiDUso]`.
+- Il file si cerca a partire dalla cartella di chi importa (`import comuni.mvc` è `comuni/mvc.arch`), poi da quella di `leggi` e `verifica`, dove sta `design.arch`.
+- Un file importato può importarne altri, e i loro nomi si raggiungono passando da lui: se `uno` importa `due`, `uno.due.MVC`. Un file raggiunto per due strade è uno solo. Due file non si possono
+  importare a vicenda.
+- Le occorrenze importate **non si controllano**: lo si fa leggendo il loro file. `verifica` cerca però il codice di quelle da cui dipendono le nuove, nella stessa
+  cartella di `.pcd`.
 
 ## 4. Le regole
 
@@ -416,7 +446,9 @@ nessun errore
               Barre.Cancella
 ```
 
-Gli errori hanno il numero di riga:
+Se l'architettura ne importa altre, dopo la prima riga c'è che cosa viene da ognuna: `da design: 18 pattern, 0 concetti, 22 occorrenze`.
+
+Gli errori hanno il numero di riga, e il nome del file se è uno importato (`design, riga 12: ...`):
 
 | errore | messaggio |
 |---|---|
@@ -433,6 +465,10 @@ Gli errori hanno il numero di riga:
 | un concetto con i campi sbagliati | `"progressivo fiscale" vuole 3 campi, qui sono 2` |
 | un concetto che non dice niente di un ruolo | `"sensibile" / BO: nessuno ha detto che cosa fare (DatiSanitari)` |
 | la riga vuota dopo il testo di un concetto | `'law' dentro il testo: manca una riga vuota prima?` |
+| un file che non c'è | `import comuni: non trovo docs/progetti/comuni.arch, ne' .../docs/architettura/comuni.arch` |
+| un nome che il file non ha | `design non ha MCV` |
+| un nome di un file non importato qui | `design.MVC: manca import design` |
+| due file che si importano | `import a: i due file si importano a vicenda` |
 | un `end` dimenticato | `occurrence dentro pattern Z: manca end?` |
 
 ### 9.2 `verifica`: le regole sul codice
@@ -1343,7 +1379,7 @@ le decisioni.
 
 I due pattern stanno bene insieme. Nel disegnatore di casi d'uso il diagramma è MVC, e la finestra con le proprietà di un item (`ItemDialogs`, capitolo 12) può essere fatta con MVP.
 
-Un programma completo costruito così è `docs/progetti/`: l'albero delle attività di un progetto e il suo Gantt sono due View in MVC, la scheda di un'attività è MVP. Il suo `progetti.arch` aggiunge un pattern, `LinkedViews`, per due View che si
+Un programma completo costruito così è `docs/progetti/`: l'albero delle attività di un progetto e il suo Gantt sono due View in MVC, la scheda di un'attività è MVP. Il suo `progetti.arch` importa quelli di `design.arch` e aggiunge un pattern, `LinkedViews`, per due View che si
 muovono insieme: hanno in comune che cosa si guarda, e non si conoscono.
 
 ## 14. Che cosa si controlla, e da chi

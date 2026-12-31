@@ -53,6 +53,8 @@ Cinque istruzioni, che stanno dentro:
 
 `rule` si controlla leggendo il programma, `law` guardando i dati o con delle prove.
 
+Prima di tutto il resto possono esserci `import design` e `from design import MVC`, con le regole di cpl2 (guida, 3.5).
+
 ## Preso da cpl2
 
 | | |

@@ -185,6 +185,31 @@ proc regola(any o, any s, any r)
     ? "   ", iif(sa, iif(male.Len = 0, "ok   ", "NO   "), "?    "), testo, iif(male.Len = 0, "", ": " + lettore.unito(male, ", ") + motivo)
   end
 end
+-- il codice di un'occorrenza, e di quelle da cui dipende: la famiglia e il parametro possono essere di un file importato
+var array[str]! visti := []
+proc leggiCodice(any o)
+  if not fatti.ha(visti, o.nome)
+    visti.Append(o.nome)
+    var any s := lettore.schede[o.nome]
+    for each str! k in s.ruoli.Keys()
+      for each str! x in chi(s, k)
+        fatti.Leggi(iif(x.At(".") < 0, x, x.Left(fatti.max0(x.At(".")))))
+      end
+    end
+    for each str! x in [o.famiglia, lettore.padre(o)] with lettore.schede.Has(x)
+      leggiCodice(lettore.nodi[x])
+    end
+    if not lettore.mia(o)                     -- le sue regole non si controllano, ma i redef che prevedono si'
+      for each str! p in s.pattern
+        for each any r in lettore.nodi[p].righe with r.parola = "rule" and r.t.Len > 4 and r.t[1] = "follows"
+          for each str! v in quali(o, s, r.t[0])
+            previsti.Append(v + "." + r.t[4])
+          end
+        end
+      end
+    end
+  end
+end
 if param.Args().Len < 2
   ? "uso: verifica <architettura> <cartella dei .pcd> [tutti]"
 else
@@ -193,20 +218,15 @@ else
   fatti.cartella := param.Args()[1]
   lettore.tuttoQuanto(param.Args()[0])
   -- prima tutti i moduli nominati: "only" guarda anche le altre occorrenze
-  for each any o in lettore.tutti with o.genere = "occurrence"
-    var any s := lettore.schede[o.nome]
-    for each str! k in s.ruoli.Keys()
-      for each str! x in chi(s, k)
-        fatti.Leggi(iif(x.At(".") < 0, x, x.Left(fatti.max0(x.At(".")))))
-      end
-    end
+  for each any o in lettore.tutti with lettore.mia(o)
+    leggiCodice(o)
   end
   if param.Args().Len > 2
     for each str! x in os.Dir(fatti.cartella + "/*.pcd", dirs := false)
       fatti.Leggi(x.Left(x.Len - 4))
     end
   end
-  for each any o in lettore.tutti with o.genere = "occurrence"
+  for each any o in lettore.tutti with lettore.mia(o)
     ? o.nome, " of ", lettore.unito(o.basi, ", ")
     var any s := lettore.schede[o.nome]
     for each str! p in s.pattern

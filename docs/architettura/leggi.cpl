@@ -5,6 +5,9 @@ if param.Args().Len = 0
 else
   lettore.tuttoQuanto(param.Args()[0])
   ? lettore.quanti("pattern"), " pattern, ", lettore.quanti("concept"), " concetti, ", lettore.quanti("occurrence"), " occorrenze"
+  for each any f in lettore.letti with f.nome <> ""
+    ? "da ", f.nome, ": ", lettore.quanti("pattern", f.nome), " pattern, ", lettore.quanti("concept", f.nome), " concetti, ", lettore.quanti("occurrence", f.nome), " occorrenze"
+  end
   ? iif(lettore.errori = 0, "nessun errore", Str(lettore.errori) + " da guardare")
   for each any o in lettore.tutti with o.genere = "occurrence" and param.Args().Len > 1 and o.nome = param.Args()[1]
     lettore.mostra(o)
