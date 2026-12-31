@@ -1,0 +1,100 @@
+-- la strada corta di start max (change start-max-veloce): le stesse regole di sempre
+var int! conta := 0 shared
+const int soglia := 3
+func bool! va(int k) pure
+  result := k < 100
+end
+func int! g(int n)
+  pre n <> 4 : "quattro"
+  if n = 5
+    raise("cinque", "messaggio")
+  end
+  result := n * soglia
+end
+type int! with (start max 0 va(this)).Result() piccolo
+func int! conTipo(piccolo k)
+  result := k + 1
+end
+-- un predicato che chiama la func che si sta lanciando
+type int! with this = 0 or doppio(0) = 0 strano
+func int! doppio(strano k)
+  result := k * 2
+end
+proc legge()
+  ? altra
+end
+var int altra := 1
+proc somma(int! n)
+  own conta
+    conta := conta + n
+  end
+end
+proc vuota(int! n)
+  var int! k := n
+end
+func int! fib(int! n)
+  if n < 2
+    result := n
+  else
+    var thread[int]! a := start max 3 fib(n - 1), b := start max 2 fib(n - 2)
+    result := a.Result() + b.Result()
+  end
+end
+func int gen(int! n) generator
+  for int! i := 1 to n
+    var thread[int]! t := start max 0 g(i + 5)
+    yield t.Result()
+  end
+end
+class C
+  var int x := 7
+  func int m(int k)
+    result := (start max 0 g(k)).Result() + x
+  end
+end
+proc prova(int! caso, int! posti)
+  try
+    if caso = 1
+      ? (start max posti g(2)).Result()
+    elseif caso = 2
+      var any t := start max posti g(4)
+      ? "NON FALLITO"
+    elseif caso = 3
+      var thread[int]! t := start max posti g(5)
+      ?? "lanciato "
+      t.Result()
+    elseif caso = 4
+      ? (start max posti g("a")).Result()
+    elseif caso = 5
+      var thread! t := start max posti legge()
+      ?? "lanciato "
+      t.Join()
+    elseif caso = 6
+      ? (start max posti doppio(4)).Result()
+    elseif caso = 7
+      ? (start max posti g(1, 2)).Result()
+    elseif caso = 8
+      own conta
+        start max posti g(1)
+      end
+    elseif caso = 9
+      (start max posti vuota(2)).Result()
+    end
+  catch (error e)
+    ? e.Line(), ": ", e.Message(), " ", e.Value()
+  end
+end
+for each int! posti in [0, 6]
+  for int! caso := 1 to 9
+    prova(caso, posti)
+  end
+end
+Join([start max 0 somma(1), start max 4 somma(2), start somma(3), start pool 2 somma(4)])
+own conta
+  ? conta
+end
+? fib(15)
+? [x for each int x in gen(3)]
+? C().m(2)
+var thread[int]! fine := start max 0 g(3)
+? fine.Finished(), " ", fine.Result(), " ", fine.Result(), " ", fine

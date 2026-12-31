@@ -491,6 +491,12 @@ public:
   explicit pcodeLoadXWrite003(const string& v):pcodeLoadX(v){}
   virtual void exec(interp& interpreter) const override;
 };
+// t.Result() su un thread finito senza errori: il valore subito, saltando la CALL 0 che segue
+class pcodeLoadXResult: public pcodeLoadX {
+public:
+  explicit pcodeLoadXResult(const string& v):pcodeLoadX(v){}
+  virtual void exec(interp& interpreter) const override;
+};
 class pcodeLoadXPrint: public pcodeLoadX {
 public:
   explicit pcodeLoadXPrint(const string& v):pcodeLoadX(v){}
@@ -765,6 +771,7 @@ public:
   const cpl2_library* aMano=nullptr;  // la libreria di un corpo scritto a mano: un thread alla volta (change thread-insieme)
   bool misto=false;                   // change oggetti-cpp: " #m...", il corpo usa anche gli oggetti dell'interprete
   bool generatore=false;              // change generatori-in-cpp: il corpo di un generatore, gira a ogni ripresa
+  bool avvia=false;                   // arriva a uno start max: con un own aperto gira il corpo cpl2 (change start-max-veloce)
   vector<int> pcs;                    // solo misto: il pc di ogni istruzione del corpo, LINE escluse
   void numeraCorpo(class pcodeProgram& prg);
   explicit pcodeNative(const string& s);

@@ -60,7 +60,8 @@ FREDDA static int32_t oggStep(void* ctx,int32_t k){
 	else {
 	  const int c=p.getCode();
 	  obj* sotto=c==P_LOADX?in.stack[in.sp]:nullptr;
-	  p.exec(in);
+	  if (c==P_LOADX && typeid(p)==typeid(pcodeLoadXResult)) static_cast<const pcodeLoadXResult&>(p).pcodeLoadX::exec(in);   // la CALL la fa il C++
+	  else p.exec(in);
 	  if (in.pc==pc && in.stack[in.sp]==theNil) {            // change uso-prima-assegnazione: come le letture di ciclo()
 		if (c==P_LOADX) lettoNil(sotto->contestoPosizionale(),p.getIntValue());
 		else if (c==P_LOAD || c==P_LOAD_LOCAL || c==P_LOAD_MODULE || c==P_LOAD_REF_LOCAL) lettoNilNome(in.context,p.getIntValue());

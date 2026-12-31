@@ -174,7 +174,7 @@ con una func o proc senza corpo di riserva SHALL NOT essere eseguito, con il mes
 - **THEN** l'uscita è la stessa che con la libreria
 
 ### Requirement: Librerie di versioni precedenti
-Una libreria di soli corpi scritti a mano, che dichiara la versione 1, SHALL continuare a funzionare senza essere ricompilata. Una libreria delle versioni da 2 a 5, cioè con corpi tradotti da un compilatore di prima, e una di versione più nuova di quella conosciuta SHALL essere trattate come una libreria che non corrisponde.
+Una libreria di soli corpi scritti a mano, che dichiara la versione 1, SHALL continuare a funzionare senza essere ricompilata. Una libreria delle versioni da 2 a 6, cioè con corpi tradotti da un compilatore di prima, e una di versione più nuova di quella conosciuta SHALL essere trattate come una libreria che non corrisponde.
 
 #### Scenario: versione sconosciuta
 - **WHEN** una libreria dichiara la versione 99 e il modulo ha una func senza corpo di riserva
@@ -213,12 +213,12 @@ una classe o un parametro di tipo; i parametri possono essere per referenza (`@`
 - **WHEN** `proc p(int@ x) native auto` ha il corpo `x := x + 1` e si chiama `p(@v)`
 - **THEN** con e senza la libreria `v` aumenta di 1
 
-### Requirement: Versione 6 dell'interfaccia
-Una libreria con almeno una func o proc `native auto` SHALL dichiarare la versione 6 dell'interfaccia, che permette al codice C++ di fermarsi quando un altro thread lo chiede. Una senza SHALL dichiarare la versione 1. La libreria SHALL NOT dipendere dalle classi C++ interne dell'interprete.
+### Requirement: Versione 7 dell'interfaccia
+Una libreria con almeno una func o proc `native auto` SHALL dichiarare la versione 7 dell'interfaccia, che permette al codice C++ di fermarsi quando un altro thread lo chiede e di lanciare thread. Una senza SHALL dichiarare la versione 1. La libreria SHALL NOT dipendere dalle classi C++ interne dell'interprete.
 
 #### Scenario: con e senza native auto
 - **WHEN** si esegue `cpl2-comp --native` su `numeri.cpl`, che ha func `native auto`, e su `testo.cpl`, che non ne ha
-- **THEN** la prima libreria dichiara la versione 6, la seconda la 1
+- **THEN** la prima libreria dichiara la versione 7, la seconda la 1
 
 ### Requirement: Una libreria scritta a mano e i thread
 I corpi C++ scritti a mano della stessa libreria SHALL essere eseguiti da un thread alla volta. Chi aspetta di entrare SHALL NOT fermare gli altri thread.

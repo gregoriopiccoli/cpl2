@@ -468,7 +468,8 @@ Dell'interprete:
 | `native 'f': the library has ..., expected ...` | la firma è cambiata: rifai la libreria |
 | `native 'f': not found in the library ...` | la func è nuova: rifai la libreria |
 | `it is not a cpl2 native library` | non è stato compilato anche `x_native.cpp` |
-| `library version 6, this interpreter knows up to 5` | la libreria è fatta per un cpl2 più nuovo |
+| `library version 8, this interpreter knows up to 7` | la libreria è fatta per un cpl2 più nuovo |
+| `it was compiled by an earlier version of cpl2: ...` | una libreria con `native auto` fatta con un cpl2 più vecchio: rifai la libreria |
 | `native 'f': the cpl2 body has changed: the cpl2 body is used` | solo una nota, per `native auto`: rifai la libreria (sezione 16) |
 | `native 'f' has no cpl2 body` | `--no-native` con una func solo in C++ |
 

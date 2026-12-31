@@ -1,0 +1,72 @@
+-- start max tradotto in C++ (change start-max-veloce): stessi risultati e stessi errori del corpo cpl2, con e senza posti.
+-- runtest lo esegue senza libreria, thread_test.sh con la libreria
+module native auto
+var int n := 0 shared
+func int f(int k)
+  pre k > 0 : "k basso"
+  post result >= 0
+  if k = 3
+    raise("tre", "messaggio tre")
+  elseif k = 5
+    result := 10 div (k - 5)
+  else
+    result := k * 2
+  end
+end
+func str! saluta(str! chi, float x, bool b)
+  result := "ciao " + chi + " " + Str(x) + " " + Str(b)
+end
+func int! due(int! m, int! a)
+  var thread[int] t := start max m f(a)
+  result := t.Result() + t.Result()
+end
+func str! dueStr(int! m, str! s)
+  var thread[str]! t := start max m saluta(s, 1.5, true)
+  t.Join()
+  result := t.Result()
+end
+func int! ciclo(int! m, int! quanti)
+  result := 0
+  for int! i := 1 to quanti
+    var thread[int] t := start max m f(i + 10), u := start max m f(i + 20)
+    result := result + t.Result() + u.Result()
+  end
+end
+func int! fibt(int m, int! n)
+  if n < 2
+    result := n
+  else
+    var thread[int] a := start max m fibt(m, n - 1)
+    var int! b := fibt(m, n - 2)
+    result := a.Result() + b
+  end
+end
+proc prova(int! m, int! a)
+  try
+    ? due(m, a)
+  catch (str s)
+    ? "str ", s
+  catch (error e)
+    ? e.Line(), " ", e.Message(), " ", e.Value()
+  end
+end
+for each int! m in [0, 2, 8]
+  for each int! a in [1, 3, 5, 0]
+    prova(m, a)
+  end
+  ? dueStr(m, "Anna")
+  ? ciclo(m, 50), " ", fibt(m, 15)
+end
+own n
+  try
+    ? due(0, 1)
+  catch (error e)
+    ? e.Line(), " ", e.Message()
+  end
+end
+try
+  ? fibt(nil, 5)
+catch (error e)
+  ? e.Line(), " ", e.Message()
+end
+? "fine"

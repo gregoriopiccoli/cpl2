@@ -265,7 +265,7 @@ pcode* makePCode(int c,const char* s){
 	case P_STORE_LOCAL:return new pcodeStoreLocal(s);
 	case P_LOAD_MODULE:return new pcodeLoadModule(s);
 	case P_STORE_MODULE:return new pcodeStoreModule(s);
-	case P_LOADX:if (strcmp(s,"Print")==0) return new pcodeLoadXPrint(s);return new pcodeLoadX(s);
+	case P_LOADX:if (strcmp(s,"Print")==0) return new pcodeLoadXPrint(s);if (strcmp(s,"Result")==0) return new pcodeLoadXResult(s);return new pcodeLoadX(s);
 	case P_SLICE:return new pcodeSlice();
 	case P_STORESLICE:return new pcodeStoreSlice();
 	case P_STORE:return new pcodeStore(s);
@@ -2402,6 +2402,29 @@ __attribute__((noinline,cold)) void pcodeNative::numeraCorpo(pcodeProgram& prg){
 // corrisponde usa il corpo cpl2 di riserva, con una nota; senza riserva e' un errore: false, e il modulo
 // non si esegue. Se manca tutta la libreria e ogni funzione ha la riserva non si dice niente
 static void nilNativo();
+// come leggiAvvii in traduci.c: i corpi puri tradotti che arrivano a uno start max, anche attraverso altri. Quelli misti
+// eseguono START con l'interprete
+__attribute__((noinline,cold)) static void segnaAvvii(pcodeProgram& prg){
+  struct corpo {pcodeNative* n;int da;};
+  std::map<string,corpo> tutti;
+  for (int i=0;i<prg.size();i++) if (prg.get(i).getCode()==P_NATIVE) {
+	pcodeNative* n=const_cast<pcodeNative*>(static_cast<const pcodeNative*>(&prg.get(i)));
+	if (n->label>=0 && !n->impronta.empty()) tutti[n->nome]={n,i};
+  }
+  for (bool cambia=true;cambia;) {
+	cambia=false;
+	for (auto& c:tutti) if (!c.second.n->avvia && !c.second.n->misto) for (int i=c.second.da;i<prg.size();i++) {
+	  const int k=prg.get(i).getCode();
+	  if (k==P_ENDFUNC || k==P_ENDPROC) break;
+	  bool si=k==P_START;
+	  if (k==P_LOAD || k==P_LOAD_MODULE) {
+		auto f=tutti.find(theStringIntern.get(prg.get(i).getIntValue()));
+		si=f!=tutti.end() && f->second.n->avvia;
+	  }
+	  if (si) {c.second.n->avvia=cambia=true;break;}
+	}
+  }
+}
 __attribute__((noinline,cold)) static bool collegaNative(pcodeProgram& prg, const string& path){
   vector<pcodeNative*> native;
   for (int i=0;i<prg.size();i++)
@@ -2452,6 +2475,7 @@ __attribute__((noinline,cold)) static bool collegaNative(pcodeProgram& prg, cons
 	if (n->label>=0) nota(path+": note: "+m+": the cpl2 body is used");
 	else {cerr << path << ": " << m << endl;ok=false;}
   }
+  segnaAvvii(prg);
   return ok;
 }
 
@@ -5947,6 +5971,7 @@ protected:
 public:
   bool protetto=false;     // il corpo comincia con STATE_PRE: un metodo dentro un with (change stati-classi)
   const pcodeProgram* programma() const {return &prg;}  // change oggetti-cpp: dove sta il corpo
+  bool conVariadici() const {return prm->limite!=prm->numParametri();}
   int parametriRegolari() const {return prm->limitePosizionali();}   // change start-pool
   int inizioCorpo() const {return pc;}
   int nomeIntern() const {return name;}
@@ -13226,6 +13251,7 @@ static const cpl2_containers theContenitoriNativi={contInfo,contCreate,contLengt
 
 void pcodeNative::exec(interp& interpreter) const {
   if (theSecondario) testaFinita(interpreter);
+  if (__builtin_expect(avvia,0) && ownInCorso()) return; // il corpo cpl2, che da' l'errore al suo posto
   if (funzione!=nullptr && misto) {eseguiMisto(interpreter);return;}
   if (funzione!=nullptr && contenitori) {
 	contenitoriNativi k;

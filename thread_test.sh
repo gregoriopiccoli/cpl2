@@ -10,6 +10,7 @@ interprete=$(realpath "${1:-$qui/cpl2}")
   python3 "$qui/thread_casuali.py" 1 24 "$tmp/tradotti" "$interprete" - nativo >> casuali.txt; r=$((r+$?))
   python3 "$qui/thread_casuali.py" 1 150 "$tmp/max" "$interprete" "$qui/cpl2-verify" max >> casuali.txt; r=$((r+$?))
   python3 "$qui/thread_casuali.py" 25 12 "$tmp/maxT" "$interprete" - nativo max >> casuali.txt; r=$((r+$?))
+  python3 "$qui/max_casuali.py" 1 12 "$tmp/maxC" "$interprete" >> casuali.txt; r=$((r+$?))
   python3 "$qui/thread_casuali.py" 1 200 "$tmp/pool" "$interprete" "$qui/cpl2-verify" pool >> casuali.txt; r=$((r+$?))
   python3 "$qui/thread_casuali.py" 40 12 "$tmp/poolT" "$interprete" - nativo pool >> casuali.txt; r=$((r+$?))
   python3 "$qui/canali_casuali.py" 1 300 "$tmp/canali" "$interprete" >> casuali.txt; r=$((r+$?))
@@ -178,12 +179,12 @@ c, o, e = lancia('-b', 'p'); esito('-b', (0, ''), (c, e))
 prova('test', 'func int f(int k)\n  var thread[int] t := start g(k)\n  result := t.Result()\nend\nfunc int g(int k)\n  result := k + 1\nend\ntest f(1) = 2\n', '', 'test: 1 passed, 0 failed\n', 0, ('-l',))
 
 # --- corpi tradotti: la stessa uscita con il C++ e senza, anche quando il programma si ferma
-for x in ('native_thread', 'native_own', 'native_max', 'native_pool'):
+for x in ('native_thread', 'native_own', 'native_max', 'native_pool', 'native_start_max'):
     compila(x, open(QUI + '/test/' + x + '.cpl').read())
     primo = lancia('-c', '--no-native', x)
     esito(x + ', atteso', (0, open(QUI + '/test/' + x + '.out').read(), ''), primo)
     b = subprocess.run([QUI + '/cpl2-comp', '--build', x + '.cpl'], capture_output=True, text=True)
-    esito(x + ', compilato', (0, True, True), (b.returncode, os.path.exists(x + '.so'), x in ('native_max', 'native_pool') or 'm.interrotto()' in open(x + '_native.cpp').read()))
+    esito(x + ', compilato', (0, True, True), (b.returncode, os.path.exists(x + '.so'), x in ('native_max', 'native_pool', 'native_start_max') or 'm.interrotto()' in open(x + '_native.cpp').read()))
     esito(x, primo, lancia('-c', x))
 compila('nf', 'module native auto\nimport time\nproc testardo()\n  while true\n    try\n      time.Sleep(20000)\n    catch (error e)\n      ? "mai"\n    end\n  end\nend\nstart testardo()\nraise(1, "basta")\n')
 subprocess.run([QUI + '/cpl2-comp', '--build', 'nf.cpl'], capture_output=True)

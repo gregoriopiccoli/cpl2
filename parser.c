@@ -5332,6 +5332,7 @@ int parse(FILE* f){
     int hTokenId;
     yyParser *pParser;
     parserState sState;
+    memset(&sState,0,sizeof(sState));                      // alcuni campi (sogTipi, parTipoFunz) non li azzerava nessuno
     pParser = ParseAlloc(malloc);
     initParserState(&sState);
     sState.sc=&s;
@@ -5611,7 +5612,7 @@ static int raccordoNativo(const char* sorgente,const char* pcd){
 	fprintf(c,"static const cpl2_function library_functions[]={\n");
 	for(int i=0;i<nNative;i++) fprintf(c,"  {\"%s\",\"%s%s\",n_%s},\n",theNative[i].nome,theNative[i].firma,theNative[i].impronta,theNative[i].automatica && thePos[i].misto?nomeM(i):theNative[i].nome);
 	fprintf(c,"};\nextern \"C\" CPL2_EXPORT const cpl2_library* cpl2_native_library(void){\n");
-	if (automatiche) fprintf(c,"  static const cpl2_library6 l={{6,\"%s\",%d,library_functions},&cpl2_ferma};\n  return &l.base;\n}\n",mod,nNative);
+	if (automatiche) fprintf(c,"  static const cpl2_library7 l={{7,\"%s\",%d,library_functions},&cpl2_ferma};\n  return &l.base;\n}\n",mod,nNative);
 	else fprintf(c,"  static const cpl2_library l={1,\"%s\",%d,library_functions};\n  return &l;\n}\n",mod,nNative);
 	return errori+(fclose(c)!=0);
 }

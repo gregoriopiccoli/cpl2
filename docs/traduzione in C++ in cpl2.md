@@ -221,6 +221,23 @@ I controlli di tipo del corpo tradotto sono sempre accesi, anche senza `-c`. Le 
 `own` (`docs/thread in cpl2.md`) diventa anch'esso un `try` del C++: prima si prendono le variabili, dentro ci sono la condizione di `when` e il corpo, e
 un errore qualunque le lascia prima di proseguire. Una condizione falsa lascia le variabili, aspetta e torna all'inizio della condizione, come un ciclo.
 
+### `start max`
+
+In un corpo puro `var thread[int] a := start max 8 f(n - 1)` diventa un test sui posti occupati e, se non ce ne sono, una chiamata C++:
+
+```cpp
+  if (cpl2::rt::pieno(cpl2_ferma,INT64_C(8)) || !wv1_a.avvia(cpl2_ferma,INT64_C(8),cpl2_tr::lancio::f,{cpl2::rt::valore(s3_i)})) {
+    try {wv1_a.v = cpl2_tr::checked::f(s3_i);} catch (const cpl2::rt::lancio& l) {wv1_a.errore(cpl2_ferma,l);}
+  }
+```
+
+- `wv1_a` tiene il risultato, o il thread vero se è partito, o l'errore, che uscirà da `Result()`. Un errore che nessuno chiede si scrive alla fine del
+  programma, come in cpl2.
+- Se `f` ha dei `pre`, uno falso è un errore dello `start`, alla sua riga.
+- Vale con argomenti e risultato `int`, `float`, `bool` o `str`, e il thread in una variabile locale usata solo per `Result()` e `Join()`. Il resto, e gli altri
+  `start`, li esegue l'interprete, in un corpo misto.
+- Dentro un `own` aperto una func che arriva a uno `start max` gira in cpl2, che dà l'errore al punto giusto.
+
 ## 6. Quanto si guadagna
 
 | | cpl2 | C++ |
@@ -274,8 +291,8 @@ coincidono più e l'interprete usa il corpo cpl2 nuovo, con una nota:
 geo.pcd: note: native 'somma': the cpl2 body has changed: the cpl2 body is used
 ```
 
-Non può quindi succedere che giri di nascosto un corpo vecchio. Per tornare al C++ si rifà `--build`. Una libreria già
-compilata continua a funzionare con gli interpreti più nuovi.
+Non può quindi succedere che giri di nascosto un corpo vecchio. Per tornare al C++ si rifà `--build`. Una libreria con
+`native auto` fatta con una versione precedente di cpl2 può essere rifiutata, con una nota: girano i corpi cpl2 finché non si rifà.
 
 ## 9. Che cosa serve
 
@@ -296,7 +313,7 @@ con `g++`.
 
 - gli esempi di `docs/native/` e le fixture `native*` di `test/`;
 - le altre fixture di `test/`, con `module native auto` aggiunto in testa;
-- programmi casuali, generati da `traduci_casuali.py`, `contenitori_casuali.py`, `oggetti_casuali.py` e `generatori_casuali.py`. Python serve solo qui.
+- programmi casuali, generati da `traduci_casuali.py`, `contenitori_casuali.py`, `oggetti_casuali.py` e `generatori_casuali.py`; `max_casuali.py` in `thread_test.sh`. Python serve solo qui.
 
 ## 11. Dove sta nel codice
 

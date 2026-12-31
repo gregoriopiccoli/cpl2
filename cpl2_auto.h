@@ -30,7 +30,8 @@
 namespace cpl2 { namespace rt {
 
 // i thread insieme (change thread-insieme): a ogni giro di un ciclo, e all'inizio di un corpo che ne chiama altri
-inline const cpl2_stop nessuno={0,nullptr,nullptr,nullptr};
+inline const int64_t nessunoOccupato=0;
+inline const cpl2_stop nessuno={0,nullptr,nullptr,nullptr,&nessunoOccupato,nullptr,nullptr,nullptr,nullptr};
 inline void giro(const cpl2_stop* f){
 #ifdef __GNUC__
   if (__builtin_expect(__atomic_load_n(&f->wanted,__ATOMIC_RELAXED)!=0,0)) f->wait();
@@ -145,5 +146,68 @@ template<class F> inline void guardia(const cpl2_call* c,F f){
   catch (const std::exception& e) { std::string m=e.what();c->error(c->ctx,m.data(),(int64_t)m.size()); }
   catch (...) { c->error(c->ctx,"unknown C++ exception",21); }
 }
+
+// start max (change start-max-veloce): il thread[T] di una variabile che serve solo per Result e Join. Se la chiamata si fa qui
+// non nasce nessun oggetto dell'interprete; t c'e' solo per un thread vero, o per un errore
+inline bool pieno(const cpl2_stop* f,int64_t max){
+#ifdef __GNUC__
+  return __builtin_expect(__atomic_load_n(f->busy,__ATOMIC_RELAXED)>=max,1);
+#else
+  return *(const volatile int64_t*)f->busy>=max;
+#endif
+}
+// un pre falso e' un errore dello start, alla sua riga
+[[noreturn]] __attribute__((noinline,cold)) inline void diTesta(int riga,const lancio& l){
+  if (l.conValore) {
+	cpl2_value v=l.val;
+	if (v.type==CPL2_STR) {v.s=l.testo.data();v.n=(int64_t)l.testo.size();}
+	lancia(riga,v,l.what());
+  }
+  throw lancio(riga,l.what());
+}
+template<class F> inline bool inTesta(int riga,F f){
+  try {f();} catch (const lancio& l) {diTesta(riga,l);}
+  return false;
+}
+template<class T> struct filo {
+  const cpl2_stop* f=nullptr;
+  void* t=nullptr;
+  bool testa=false;                    // i pre sono passati: un errore e' del corpo
+  bool pronto=false;
+  nv<T> v;
+  filo(){}
+  filo(const filo&)=delete;
+  filo& operator=(const filo&)=delete;
+  ~filo(){azzera();}
+  void azzera(){
+	if (__builtin_expect(t!=nullptr,0)) f->drop(t);
+	t=nullptr;testa=pronto=false;
+  }
+  __attribute__((noinline,cold)) bool avvia(const cpl2_stop* ff,int64_t max,cpl2_body corpo,std::initializer_list<cpl2_value> a){
+	f=ff;
+	t=f->start(max,corpo,(int32_t)a.size(),a.begin());
+	return t!=nullptr;
+  }
+  __attribute__((noinline,cold)) void errore(const cpl2_stop* ff,const lancio& l){
+	cpl2_value x=l.val;
+	if (x.type==CPL2_STR) {x.s=l.testo.data();x.n=(int64_t)l.testo.size();}
+	const std::string m=l.what();
+	f=ff;
+	t=f->failed(l.riga,l.conValore?&x:nullptr,m.data(),(int64_t)m.size());
+  }
+  __attribute__((noinline,cold)) void attendi(){
+	cpl2_value x{},m{};
+	int32_t r=0;
+	const int32_t e=f->result(t,&x,&r,&m);
+	if (e==1) {v=da<nv<T>>::get(x);pronto=true;return;}
+	const std::string s(m.s,(size_t)m.n);
+	if (e==2) lancia(r,x,s);
+	throw lancio(r,s);
+  }
+  const nv<T>& risultato(){
+	if (__builtin_expect(t!=nullptr && !pronto,0)) attendi();
+	return v;
+  }
+};
 } }
 #endif

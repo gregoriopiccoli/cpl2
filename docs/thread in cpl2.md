@@ -137,6 +137,8 @@ end
 - Il massimo è un numero o un nome: `start max 8 f(x)`, `start max N f(x)`, `start max conf.thread f(x)`. Per un calcolo si usa una variabile. Con 0 non si crea
   nessun thread.
 - Si contano tutti i thread vivi del programma tranne il principale: anche quelli di uno `start` senza `max` e quelli che stanno aspettando.
+- Dopo un lavoro minuscolo, più breve di 0,1 millisecondi, il suo posto resta chiuso per 4 millisecondi: intanto la chiamata si può fare sul posto anche se i
+  thread sono meno del massimo. Passare a un altro un lavoro così costa più che farlo.
 - Il valore è sempre un `thread[T]`. Se la chiamata è stata fatta sul posto è già finito: `Finished()` è `true` e `Result()` non aspetta.
 - **Le regole sono le stesse nei due casi**: gli argomenti si cedono, le variabili di modulo devono essere costanti o `shared`, un errore del corpo esce da
   `Result` o `Join`. Così un programma non funziona o si ferma a seconda di quanti thread ci sono in quel momento.
@@ -166,8 +168,9 @@ all threads are waiting
 
 Due consigli per andare davvero più veloci, con i tempi nella sezione 15:
 
-- **Una soglia**, come `n < 15` qui sopra: sotto una certa grandezza si chiama la func normale. Un lavoro di pochi microsecondi costa meno del thread che
-  dovrebbe farlo, e appena un thread finisce il primo `start max` che passa ne crea un altro, magari per un lavoro minuscolo.
+- **Una soglia**, come `n < 15` qui sopra: sotto una certa grandezza si chiama la func normale. Senza, il programma non va più piano che in fila, o di poco, ma
+  guadagna meno: il primo `start max` che trova un posto è quasi sempre un lavoro minuscolo. La soglia giusta lascia lavori di almeno un millisecondo; in un corpo
+  tradotto in C++ va quindi più in alto.
 - **Lanciare solo il primo ramo** e fare l'altro direttamente: chi lancia, invece di aspettare, lavora.
 
 ### `start pool`: i lavori in più aspettano
@@ -867,11 +870,17 @@ La `fibt` della sezione 2, con la soglia, su 8 core (millisecondi):
 
 | | func normale | `max 0` | `max 1` | `max 2` | `max 4` | `max 8` |
 |---|---|---|---|---|---|---|
-| `fibt(33)`, soglia 22 | 760 | 810 | 540 | 420 | 320 | 330 |
-| `fibt(42)`, soglia 28, tradotta con `native auto` | 1020 | 1020 | 675 | 560 | 500 | 660 |
+| `fibt(33)`, soglia 20 | 800 | 830 | 540 | 415 | 260 | 170 |
+| `fibt(42)`, soglia 28, tradotta con `native auto` | 1.000 | 1.000 | 620 | 490 | 290 | 190 |
 
-Senza soglia, con uno `start max` per ogni chiamata, `fibt(25)` passa da 16 a 112 millisecondi con `max 0`, e con `max 8` a più di un secondo: quasi tutto il tempo va nel
-creare thread per lavori di una riga. Una chiamata fatta sul posto costa circa sette volte una normale; un thread creato e atteso circa 0,2 millisecondi.
+**Quando non c'è posto** uno `start max` è un test e una chiamata: circa 60 nanosecondi in più di una chiamata normale, in un corpo tradotto uno o due. Con uno
+`start max 0` per ogni chiamata `fib(25)` passa da 22 a 30 millisecondi, e `fib(38)` tradotta da 150 a 240. Vale per una func del modulo, con tutti i parametri
+passati per posizione e valori che non si cedono (numeri, stringhe, date, costanti). In C++ serve anche che gli argomenti e il risultato siano `int`, `float`,
+`bool` o `str`, e che il thread stia in una variabile locale usata solo per `Result()` e `Join()`. Negli altri casi funziona lo stesso, ma una chiamata sul posto
+costa circa 0,3 microsecondi.
+
+**Senza soglia**, con `max 8`, `fib(25)` impiega circa 20 millisecondi, come in fila. In un ciclo di lavori brevi, con `max 7`: 1.500 lavori da 0,3 millisecondi
+passano da 440 a 210, 10.000 da 0,02 non guadagnano niente (215 contro 185).
 
 ### Con `start pool`
 
@@ -884,7 +893,7 @@ Su 8 core, in millisecondi, contro un canale letto da altrettanti thread:
 | 10.000 lavori da un microsecondo, `start pool` | 10 | 52 | 74 | 98 | 149 |
 
 Nelle ricorsioni va meglio di `start max`, perché i primi a partire sono i lavori più grandi e chi chiede un lavoro in coda se lo fa: `fib(33)` con la soglia passa da 750
-a 200 millisecondi con `pool 4` (300 con `max 4`). La soglia serve lo stesso: senza, `fib(25)` ne impiega 270 invece di 16.
+a 200 millisecondi con `pool 4` (260 con `max 4`). La soglia serve lo stesso: senza, `fib(25)` ne impiega 270 invece di 16.
 
 ## 16. Cosa non c'è ancora
 

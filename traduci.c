@@ -51,6 +51,8 @@ typedef struct {
 	int misto,diretta;                                // change oggetti-cpp: vedi misto.c
 	const char* contratti;                            // perche' i contratti non si traducono, NULL se si puo'
 	int rigaContratti;
+	int avvia;                                        // arriva a uno start max, anche attraverso altre (change start-max-veloce)
+	int lanciata,conPre;                              // uno start max tradotto la chiama; ha dei pre
 } posNativa;
 static posNativa* thePos=NULL;
 
@@ -817,15 +819,18 @@ static const char* nomeM(int k);
 static char tipoDiFirma(const char* t){return t[0];}
 static int nilDiFirma(const char* t){return t[strlen(t)-1]!='!';}
 
+static const char** soloTesto=NULL;                   // start max: gli argomenti, e gli stessi come cpl2_value, senza la chiamata
 static void chiamaNativa(int n,int f,int puro){
 	nativa* x=&theNative[f];
 	posNativa* p=&thePos[f];
 	if (p->misto && !(misto && p->diretta)) no(tf("'%s' uses objects",x->nome));
+	if (misto && p->avvia) no(tf("'%s' uses 'start max'",x->nome));   // l'interprete guarda se c'e' un own aperto
 	if (puro && !p->pura) no(tf("'%s' is not pure",x->nome));
 	if (p->contratti) no(tf("the contracts of '%s': %s",x->nome,p->contratti));
 	int* dove=(int*)tieni(malloc((x->n+1)*sizeof(int)));
 	abbinaArg(n,x->n,(const char**)x->parm,dove,x->nome);
 	const char* a="";
+	const char* vs="";
 	int base=sp;
 	for(int j=0;j<x->n;j++) {
 		voce v;
@@ -844,8 +849,10 @@ static void chiamaNativa(int n,int f,int puro){
 		const char* e=convertiT(&v,g,contenitoreT(g)?tipoTesto(x->tipi[j]):NULL,nilDiFirma(x->tipi[j]),x->parm[j],x->tipi[j]);
 		if (!vivo) return;
 		a=tf("%s%s%s",a,j?",":"",e);
+		vs=tf("%s%scpl2::rt::valore(%s)",vs,j?",":"",e);
 	}
 	sp=base-n-1;
+	if (soloTesto) {soloTesto[0]=a;soloTesto[1]=vs;return;}
 	char nc[2010];
 	const char* c=tf("cpl2_tr::checked::%s(%s)",nomeCpp(x->nome,nc),a);
 	if (p->misto) c=tf("cpl2_tr::checked::%s(m,nullptr%s%s)",nomeM(f),*a?",":"",a);
@@ -1522,13 +1529,92 @@ static void istruzione(int i,int fine,int daFunc){
 		default: no(perche(c));
 		}
 }
+// start max (change start-max-veloce): per una variabile locale thread[T] che serve solo per Result e Join. Il resto lo fa
+// l'interprete, in un corpo misto
+typedef struct {const char* nome;const char* c;char t;int nil;} filoT;
+static filoT theFiliT[100];
+static int nFiliT=0;
+static int filoCerca(const char* op){
+	int l=(int)strcspn(op," ");
+	for(int i=0;i<nFiliT;i++) if ((int)strlen(theFiliT[i].nome)==l && strncmp(theFiliT[i].nome,op,l)==0) return i;
+	return -1;
+}
+static void avviaMax(int i,int fine){
+	const char* op=theP[i].op;
+	int n=atoi(op);
+	if (strcmp(op+strcspn(op," ")," M")!=0) no("'start'");
+	voce f=*cima(n),m=*cima(n+1);
+	if (f.k!='F' || m.k!='v' || m.t!='i') no("'start max' on this func");
+	posNativa* p=&thePos[f.n];
+	nativa* x=&theNative[f.n];
+	for(int j=0;j<x->n;j++) if (contenitoreT(x->tipi[j][0])) no("'start max' with containers");
+	if (x->ris[0]==0 || contenitoreT(x->ris[0])) no("'start max' on this func");
+	int s=i+1;
+	if (theP[s].cod!=P_VAR_STORE && theP[s].cod!=P_BLOCK_VAR_STORE) no("'start max' outside a variable");
+	const char* r[2];
+	soloTesto=r;
+	chiamaNativa(n,f.n,0);
+	soloTesto=NULL;
+	if (!vivo) return;
+	sp--;                                                 // il numero
+	if (cima(0)->k!='U') no("'start max' in a variable that is not a thread");
+	if (cima(0)->t!=tipoDiFirma(x->ris) || (!cima(0)->nil && nilDiFirma(x->ris))) no("'start max' in a thread of another type");
+	p->lanciata=1;
+	p->conPre=0;
+	for(int j=p->args;j<p->nat;j++) if (theP[j].cod==P_PRE) p->conPre=1;
+	int q=filoCerca(theP[s].op);
+	if (q<0) {
+		if (nFiliT==100) no("too many threads");
+		q=nFiliT++;
+		theFiliT[q].nome=theP[s].op;theFiliT[q].c=tf("w%s",nomeVarC(theP[s].op));
+		theFiliT[q].t=tipoDiFirma(x->ris);theFiliT[q].nil=nilDiFirma(x->ris);
+	}
+	const char* c=theFiliT[q].c;
+	char nc[2010];
+	nomeCpp(x->nome,nc);
+	if (m.nil) scrivi(tf("cpl2::rt::chk(%s,%d,\"start: max: value nil is not compatible with type int!\");",m.e,riga));
+	const char* max=m.nil?tf("%s.v",m.e):m.e;
+	const char* pre=p->conPre?tf("cpl2::rt::inTesta(%d,[&]{cpl2_tr::pre::%s(%s);}) || ",riga,nc,r[0]):"";
+	const char* sep=*r[0]?",":"";
+	scrivi(tf("%s.azzera();",c));
+	scrivi(tf("if (cpl2::rt::pieno(cpl2_ferma,%s) || %s!%s.avvia(cpl2_ferma,%s,cpl2_tr::lancio::%s,{%s})) {",max,pre,c,max,nc,r[1]));
+	if (p->conPre) scrivi(tf("  try {%s.v = cpl2_tr::testa::%s(%s%s%s.testa);} catch (const cpl2::rt::lancio& l) {if (!%s.testa) cpl2::rt::diTesta(%d,l);%s.errore(cpl2_ferma,l);}",c,nc,r[0],sep,c,c,riga,c));
+	else scrivi(tf("  try {%s.v = cpl2_tr::checked::%s(%s);} catch (const cpl2::rt::lancio& l) {%s.errore(cpl2_ferma,l);}",c,nc,r[0],c));
+	scrivi("}");
+	voce* w=spingi('W');
+	w->n=q;
+}
 static void percorri(int da,int fine,int daFunc){
 	for(int i=da;i<fine;i++) {
 		int c=theP[i].cod;
 		quiPc=i;
 		if (c==P_LINE) {riga=atoi(theP[i].op);continue;}
 		if (c==P_LABEL) {atterra(atoi(theP[i].op));continue;}
-		if (vivo) istruzione(i,fine,daFunc);
+		if (!vivo) continue;
+		if (c==P_START && !misto) {avviaMax(i,fine);continue;}
+		if (c==P_THREAD_TYPE && !misto) {
+			char t=atoi(theP[i].op)==1?tipoUno(cima(0)):0;
+			if (t==0 || contenitoreT(t)) no("this thread type");
+			cima(0)->nil=(cima(0)->n&T_NIL)!=0;
+			cima(0)->k='U';cima(0)->t=t;
+			continue;
+		}
+		if (sp>0 && cima(0)->k=='W' && (c==P_VAR_STORE || c==P_BLOCK_VAR_STORE)) {sp--;continue;}
+		if (c==P_LOAD_LOCAL && filoCerca(theP[i].op)>=0) {spingi('W')->n=filoCerca(theP[i].op);continue;}
+		if (sp>0 && cima(0)->k=='W' && c==P_LOADX) {
+			if (strcmp(theP[i].op,"Result")!=0 && strcmp(theP[i].op,"Join")!=0) no("a method of thread");
+			cima(0)->k=theP[i].op[0]=='R'?'R':'J';
+			continue;
+		}
+		if (sp>0 && c==P_CALL && strcmp(theP[i].op,"0")==0 && (cima(0)->k=='R' || cima(0)->k=='J')) {
+			filoT* w=&theFiliT[cima(0)->n];
+			int j=cima(0)->k=='J';
+			sp--;
+			if (j) {scrivi(tf("%s.risultato();",w->c));spingiLit('N',"");}
+			else spingiCalc(w->t,w->nil,tf("%s.risultato()%s",w->c,w->nil?"":".v"));
+			continue;
+		}
+		istruzione(i,fine,daFunc);
 	}
 }
 
@@ -1540,11 +1626,12 @@ static const char* tipoParm(const char* t){            // il parametro di body::
 	if (!nil && c!='s' && !contenitoreT(c)) return cT(c);
 	return tf("const %s&",cTnc(c,contenitoreT(c)?tipoTesto(t):NULL,nil));
 }
+static int variante=0;                                // dei contratti: 0 checked; 1 testa, che dice quando i pre sono passati; 2 solo i pre
 static const char* firmaC(nativa* x){
 	char n[2010];
 	const char* s=tf("%s(",nomeCpp(x->nome,n));
 	for(int j=0;j<x->n;j++) s=tf("%s%s%s p_%s",s,j?",":"",tipoParm(x->tipi[j]),x->parm[j]);
-	return tf("%s)",s);
+	return tf("%s%s)",s,variante==1?x->n?",bool& testa":"bool& testa":"");
 }
 
 static void inizio(int k){
@@ -1563,7 +1650,7 @@ static void inizio(int k){
 	if (x->ris[0]) {vResult=varDichiara("result",tipoDiFirma(x->ris),contenitoreT(x->ris[0])?tipoTesto(x->ris):NULL,nilDiFirma(x->ris));vars[vResult].c="v_result";}
 	for(int v=0;v<nVars;v++) if (!vars[v].parm) vnil[v]=1;
 }
-static void azzera(void){nVars=0;nLabs=0;}
+static void azzera(void){nVars=0;nLabs=0;nFiliT=0;}
 
 // il testo della funzione: firma, dichiarazioni (tutte in testa: i goto non le possono saltare), corpo
 static const char* componi(nativa* x,const char* ris){
@@ -1577,6 +1664,7 @@ static const char* componi(nativa* x,const char* ris){
 	}
 	for(int k=0;k<MAX_PILA_T;k++) for(int t=0;t<4;t++) for(int n=0;n<2;n++)
 		if (slotUsato[k][t][n]) aggiungi(&b,tf("  %s s%d_%s%c{};\n",cTn("ifbs"[t],n),k,n?"n":"","ifbs"[t]));
+	for(int i=0;i<nFiliT;i++) aggiungi(&b,tf("  cpl2::rt::filo<%s> %s;\n",cT(theFiliT[i].t),theFiliT[i].c));
 	for(int i=0;i<nSlotC;i++) aggiungi(&b,tf("  %s s%d_%s{};\n",theSlotC[i].tipo,theSlotC[i].k,theSlotC[i].nome));
 	if (corpo.t && strstr(corpo.t,"cpl2_tr::checked::")) aggiungi(&b,"  cpl2::rt::giro(cpl2_ferma);\n");   // una ricorsione non ha cicli
 	if (corpo.t) aggiungi(&b,corpo.t);
@@ -1633,6 +1721,8 @@ static const char* traduciContratti(int k,const char* ns){
 	do {
 		inizio(k);
 		percorri(p->args+1,p->nat,p->func);
+		if (variante==2) continue;
+		if (vivo && variante==1) scrivi("testa = true;");
 		if (vivo) {
 			const char* a="";
 			for(int j=0;j<x->n;j++) a=tf("%s%sp_%s",a,j?",":"",x->parm[j]);
@@ -1659,12 +1749,31 @@ static const char* traduciContratti(int k,const char* ns){
 			if (vivo) scrivi(vars[vResult].declNil?"return v_result;":"return v_result.v;");
 		}
 	} while (cambiato);
-	return componi(x,ris);
+	return componi(x,variante==2?"void":ris);
 }
 
 #include "misto.c"
 
 // un corpo si traduce da solo se si puo'; altrimenti e' misto, e chi lo chiama anche (change oggetti-cpp)
+// le func che arrivano a uno start max: dentro un own aperto girano in cpl2, che da' l'errore (vedi collegaNative)
+static void leggiAvvii(void){
+	int cambia=1;
+	while (cambia) {
+		cambia=0;
+		for(int k=0;k<nNative;k++) {
+			posNativa* p=&thePos[k];
+			if (p->avvia || p->func<0) continue;
+			for(int i=p->func;i<=p->fine && !p->avvia;i++) {
+				if (theP[i].cod==P_START && strpbrk(theP[i].op,"M")) p->avvia=1;
+				else if (theP[i].cod==P_LOAD || theP[i].cod==P_LOAD_MODULE) {
+					int f=natCerca(tf("%.*s",(int)strcspn(theP[i].op," "),theP[i].op));
+					p->avvia=f>=0 && thePos[f].avvia;
+				}
+			}
+			cambia|=p->avvia;
+		}
+	}
+}
 static void contrattiProva(void){
 	int cambia=1;
 	while (cambia) {
@@ -1679,6 +1788,7 @@ static void scegliModo(void){
 	int cambia=1;
 	nCost=0;nTipi=0;usaContenitori=0;nRighe=0;theRighe=NULL;
 	misto=0;
+	leggiAvvii();
 	while (cambia) {
 		cambia=0;
 		contrattiProva();
@@ -1734,9 +1844,11 @@ static int traduciTutte(const char* sorgente,const char* ns,const char** out){
 	testoC b={NULL,0,0};
 	const char** corpi=(const char**)tieni(calloc(nNative+1,sizeof(char*)));
 	const char** contr=(const char**)tieni(calloc(nNative+1,sizeof(char*)));
+	const char* (*varianti)[2]=(const char* (*)[2])tieni(calloc(nNative+1,sizeof(*varianti)));
 	nCost=0;nTipi=0;usaContenitori=0;
 	sorgenteLeggi(sorgente);
 	misto=0;
+	for(int k=0;k<nNative;k++) thePos[k].lanciata=0;      // lo dicono i corpi tradotti davvero, non le prove
 	for(int k=0;k<nNative;k++) if (thePos[k].contratti==NULL) contr[k]=traduciContratti(k,ns);
 	for(int k=0;k<nNative;k++) misti|=thePos[k].misto;
 	if (misti) errori+=traduciMisti(corpi,contr);
@@ -1758,12 +1870,36 @@ static int traduciTutte(const char* sorgente,const char* ns,const char** out){
 			if (thePos[k].misto) {aggiungi(&b,tf("static %s %s;\n",risM(x,0),firmaM(k)));continue;}
 			aggiungi(&b,tf("static %s %s;\n",x->ris[0]?cTnc(tipoDiFirma(x->ris),contenitoreT(x->ris[0])?tipoTesto(x->ris):NULL,nilDiFirma(x->ris)):"void",firmaC(x)));
 		}
-		aggiungi(&b,"}\n// the translated bodies\nnamespace body {\n");
+		aggiungi(&b,"}\n");
+		for(int k=0;k<nNative;k++) if (thePos[k].lanciata) {      // change start-max-veloce
+			nativa* x=&theNative[k];
+			char n[2010];
+			const char* a="";
+			nomeCpp(x->nome,n);
+			for(int j=0;j<x->n;j++) {
+				char g=tipoDiFirma(x->tipi[j]);
+				a=tf("%s%scpl2::rt::da<%s>::get(a[%d])",a,j?",":"",cTn(g,nilDiFirma(x->tipi[j])),j);
+			}
+			aggiungi(&b,"// for 'start max'\nnamespace lancio {\n");
+			aggiungi(&b,tf("static void %s(const cpl2_call* c,const cpl2_value* a){cpl2::rt::guardia(c,[&]{cpl2::rt::dai(c,cpl2_tr::checked::%s(%s));});}\n}\n",n,n,a));
+			if (!thePos[k].conPre) continue;
+			for(variante=1;variante<=2;variante++) {
+				const char* s=traduciContratti(k,ns);
+				if (s) varianti[k][variante-1]=s; else errori++;
+				aggiungi(&b,tf("namespace %s {static %s %s;}\n",variante==1?"testa":"pre",variante==2?"void":cTn(tipoDiFirma(x->ris),nilDiFirma(x->ris)),firmaC(x)));
+			}
+			variante=0;
+		}
+		aggiungi(&b,"// the translated bodies\nnamespace body {\n");
 		for(int k=0;k<nNative;k++) if (corpi[k] && thePos[k].misto && thePos[k].diretta) aggiungi(&b,tf("static %s %s;\n",risM(&theNative[k],1),firmaM(k)));
 		for(int k=0;k<nNative;k++) if (corpi[k]) aggiungi(&b,corpi[k]);
 		aggiungi(&b,"}\nnamespace checked {\n");
 		for(int k=0;k<nNative;k++) if (contr[k]) aggiungi(&b,contr[k]);
-		aggiungi(&b,"}\n}\n");
+		aggiungi(&b,"}\n");
+		for(variante=1;variante<=2;variante++) for(int k=0;k<nNative;k++) if (varianti[k][variante-1])
+			aggiungi(&b,tf("namespace %s {\n%s}\n",variante==1?"testa":"pre",varianti[k][variante-1]));
+		variante=0;
+		aggiungi(&b,"}\n");
 		*out=tieni(b.t);
 	}
 	free(theRighe);theRighe=NULL;nRighe=0;

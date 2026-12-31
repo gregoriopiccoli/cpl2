@@ -1,0 +1,23 @@
+6
+60: pre: quattro nil
+lanciato 10: messaggio cinque
+67: n: value a is not compatible with type int nil
+lanciato 24: 'altra' is not shared: a thread cannot use it nil
+8
+75: too many parameters calling g nil
+78: start: max cannot be used inside own nil
+81: Result: the thread runs a proc, it has no result nil
+6
+60: pre: quattro nil
+lanciato 10: messaggio cinque
+67: n: value a is not compatible with type int nil
+lanciato 24: 'altra' is not shared: a thread cannot use it nil
+8
+75: too many parameters calling g nil
+78: start: max cannot be used inside own nil
+81: Result: the thread runs a proc, it has no result nil
+10
+610
+[18,21,24]
+13
+true 9 9 <thread thread_max_veloce.g>

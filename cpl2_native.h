@@ -11,7 +11,7 @@
 #define CPL2_NATIVE_H
 #include <stdint.h>
 
-#define CPL2_NATIVE_VERSION 6
+#define CPL2_NATIVE_VERSION 7
 
 // CPL2_ARRAY e CPL2_DICT (versione 3): i e' il numero del contenitore, valido solo durante la chiamata;
 // CPL2_OTHER: un valore di un altro tipo, letto da un contenitore
@@ -146,7 +146,7 @@ typedef struct cpl2_function {
 } cpl2_function;
 
 typedef struct cpl2_library {
-  int32_t version;                     // la versione che serve: 6 se c'e' un corpo tradotto, 1 altrimenti
+  int32_t version;                     // la versione che serve: 7 se c'e' un corpo tradotto, 1 altrimenti
   const char* module;                  // solo informativo
   int32_t count;
   const cpl2_function* functions;
@@ -155,16 +155,25 @@ typedef struct cpl2_library {
 // versione 6 (change thread-insieme): i thread girano insieme, e ogni tanto uno chiede agli altri di fermarsi.
 // Il codice tradotto guarda wanted a ogni giro e chiama wait. enter e leave stanno intorno alla chiamata
 // di un corpo scritto a mano, che di una libreria gira in un thread alla volta
+typedef void (*cpl2_body)(const cpl2_call* c,const cpl2_value* args);
 typedef struct cpl2_stop {
   int32_t wanted;
   void (*wait)(void);
   void (*enter)(const cpl2_library* l);
   void (*leave)(const cpl2_library* l);
+  // versione 7 (change start-max-veloce): i thread occupati, da confrontare con il numero di start max. start fa partire body in
+  // un altro thread, NULL se intanto il posto non c'e' piu'; failed da' un thread finito con quell'errore. result aspetta: 1 il
+  // valore, 0 un errore (message), 2 uno di raise(out); quello che da' vale fino a drop, che lascia il thread
+  const int64_t* busy;
+  void* (*start)(int64_t places,cpl2_body body,int32_t n,const cpl2_value* args);
+  void* (*failed)(int32_t line,const cpl2_value* value,const char* message,int64_t n);
+  int32_t (*result)(void* thread,cpl2_value* out,int32_t* line,cpl2_value* message);
+  void (*drop)(void* thread);
 } cpl2_stop;
-typedef struct cpl2_library6 {
+typedef struct cpl2_library7 {
   cpl2_library base;
   const cpl2_stop** stop;              // l'interprete ci scrive il suo quando apre la libreria
-} cpl2_library6;
+} cpl2_library7;
 
 #ifdef _WIN32
 #define CPL2_EXPORT __declspec(dllexport)

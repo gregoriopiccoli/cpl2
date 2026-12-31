@@ -131,8 +131,8 @@ prova() { # prova <nome> <libreria> <atteso senza riserva> <atteso con riserva>
 }
 cp senza.so buona.so
 prova "missing" "" "native library not found: senza.so" "-1"
-prova "version 99" altra.so "native library senza.so: library version 99, this interpreter knows up to 6" \
- "con.pcd: note: native library con.so not used: library version 99, this interpreter knows up to 6
+prova "version 99" altra.so "native library senza.so: library version 99, this interpreter knows up to 7" \
+ "con.pcd: note: native library con.so not used: library version 99, this interpreter knows up to 7
 -1"
 prova "not a cpl2 library" vuota.so "native library senza.so: it is not a cpl2 native library" \
  "con.pcd: note: native library con.so not used: it is not a cpl2 native library
@@ -253,8 +253,8 @@ vecchia "containers, interface 3" v3/uso_contenitori uso_contenitori.out 1
 uguale "native_contenitori, library" "$(cat native_contenitori.out)" "$("$I" -c native_contenitori 2>&1)"
 printf 'func int! f(int! n) native auto\n  var array[int!] w := [n]\n  result := w.Len\nend\n' > locale.cpl
 "$C" --native locale.cpl
-uguale "local containers only: interface 6" 1 "$(grep -c '{{6,"locale",1,' locale_native.cpp)"
-uguale "containers in a signature: interface 6" 1 "$(grep -c '{{6,"contenitori"' contenitori_native.cpp)"
+uguale "local containers only: interface 7" 1 "$(grep -c '{{7,"locale",1,' locale_native.cpp)"
+uguale "containers in a signature: interface 7" 1 "$(grep -c '{{7,"contenitori"' contenitori_native.cpp)"
 sed 's/result \* i/result * i * 1/' numeri.cpl > x
 { echo; echo; cat numeri.cpl; } > y; mv y numeri.cpl; "$C" numeri.cpl
 uguale "moved lines: the library is still good" "$(cat uso_numeri.out)" "$("$I" -c uso_numeri 2>&1)"
@@ -280,7 +280,7 @@ uguale "objects, examples" "$(cat uso_lista.out)" "$("$I" -c uso_lista 2>&1)"
 uguale "objects, examples, no -c" "$(cat uso_lista.out)" "$("$I" uso_lista 2>&1)"
 uguale "objects, examples, --no-native" "$(cat uso_lista.out)" "$("$I" -c --no-native uso_lista 2>&1)"
 uguale "objects, native_oggetti" "$(cat native_oggetti.out)" "$("$I" -c native_oggetti 2>&1)"
-uguale "objects: interface 6" 1 "$(grep -c '{{6,"lista"' lista_native.cpp)"
+uguale "objects: interface 7" 1 "$(grep -c '{{7,"lista"' lista_native.cpp)"
 (cd v4 && "$C" lista.cpl uso_lista.cpl && for m in lista conti; do $cxx -I. ${m}_native.cpp -o $m.so || exit; done)
 vecchia "objects, interface 4" v4/uso_lista uso_lista.out 2
 # piu' thread insieme (change thread-insieme): una func scritta a mano gira un thread alla volta; un corpo tradotto lungo
@@ -355,7 +355,10 @@ uguale "threads, library" "2001
 cd ..
 # generatori (change generatori-in-cpp)
 cp "$qui"/test/native_generatori.cpl "$qui"/test/native_generatori.out .
-uguale "generators, --build" "0 7" "$(CPL2_STACK_CHECK=1 "$C" --build native_generatori.cpl 2> e.txt; echo $?) $(grep -c '^module\|{{6,"native_generatori"\|"scala","func any\|"pila.con","func any\|"separato","func any\|"firmato","func any\|"lontano","func any\|"tanti","proc' native_generatori_native.cpp)"
+# una libreria tradotta prima della change start-max-veloce: si rifiuta, e girano i corpi cpl2
+sed 's/{{7,/{{6,/' locale_native.cpp > sei_native.cpp && c++ -std=c++17 -shared -fPIC -I "$qui" sei_native.cpp -o sei.so && cp locale.cpl sei.cpl && "$C" sei.cpl
+uguale "version 6" "sei.pcd: note: native library sei.so not used: it was compiled by an earlier version of cpl2: compile it again with cpl2-comp --build" "$("$I" -c sei 2>&1 >/dev/null | sed 's|library .*/sei.so|library sei.so|')"
+uguale "generators, --build" "0 7" "$(CPL2_STACK_CHECK=1 "$C" --build native_generatori.cpl 2> e.txt; echo $?) $(grep -c '^module\|{{7,"native_generatori"\|"scala","func any\|"pila.con","func any\|"separato","func any\|"firmato","func any\|"lontano","func any\|"tanti","proc' native_generatori_native.cpp)"
 uguale "generators, library" "$(cat native_generatori.out)" "$("$I" -c native_generatori 2>&1)"
 uguale "generators, --no-native" "$(cat native_generatori.out)" "$("$I" -c --no-native native_generatori 2>&1)"
 printf 'module native auto\nfunc int f(any x) generator\n  yield 1\n  yield x\nend\nvar any g := f("a")\n? g.Next()\n? g.Next()\n' > gt.cpl
