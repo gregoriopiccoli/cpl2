@@ -1,0 +1,5 @@
+- [x] 1.1 Interfaccia 5 e interprete: stato del generatore, ripresa da `NATIVE`
+- [x] 1.2 Compilatore: `native auto` sui generatori, `yield` nel traduttore
+- [x] 1.3 Prove: casi scritti, programmi casuali tradotti contro il modello, sanitizer, un turno a ogni riga
+- [x] 1.4 Manuali e `AGENTS.md`
+- [ ] 1.5 Prova su Windows

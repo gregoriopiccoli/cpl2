@@ -2582,18 +2582,24 @@ its own, outside the LIFO stacks, held by the generator object with `prg`, `pc` 
 **consumer's** stack and runs a nested `ciclo()`, like `pcodeTry`; `YIELD` stops it. A generator in use by itself is `Next: the generator is running`; an error in
 the body reaches the consumer with the body's line and finishes the generator. Class invariants are checked at every suspension and at the end.
 Covariant type; no key in `for each`; `const` does not freeze it, `Clone` shares it, `Save` rejects it. `contextObj::add` is `noinline`: without it the new code
-changed the inlining on the call path (callgrind now: `fib(20)` 22.457.168 -> 22.463.397, method loop 2.802.562 -> 2.808.198, start-up only). `misto.c` leaves the body
-of a generator to the interpreter under `module`/`class native auto`; consumers are translated.
+changed the inlining on the call path (callgrind now: `fib(20)` 22.457.168 -> 22.463.397, method loop 2.802.562 -> 2.808.198, start-up only). Bodies are translated to C++ too: see "Generators in `native auto`".
 **`verify`**: a `for each` over a value that may be a generator (`any` too) has the effects of a call at each turn (before, code after such a loop could be
 wrongly `proved`); `forseGeneratori` does the same at loop heads and `try`. `YIELD`: obligation `type of yield`, the invariant, then `effetti()`. `pre of generator.Next`
 uses the SMT function `fin(id, version)`; `Unita::genInfinito` (from `riassunti`) marks a body that never reaches its end, `sempreAperto` the uses that
 cannot have closed it (a `catch` counts as closing). The `with` predicate of a `for each` variable is a hypothesis at every turn, on any collection. Not modelled: `the
 generator is running`. Not done: `post`, `yield` in a `try`, `Next(fallback)`, delegating to another generator, `pure generator[T]` as a type, parallel chains
-(`parllelism.cpl` 11). Random programs against a Python model, `proved` obligations included: `generatori_casuali.py <first seed> <count> <dir> [--verify]` (25 of them
+(`parllelism.cpl` 11). Random programs against a Python model, `proved` obligations included: `generatori_casuali.py <first seed> <count> <dir> [--verify] [nativo]` (25 of them
 in `verify_test.sh`). Fixtures: `test/generatori.cpl`, `test/generatori_classi.cpl` (+ `generatori_mod.cpl`), `test/generatori_err.cpl`,
 `test/verifica/generatori.cpl`. Manual: `docs/generatori in cpl2.md` (every ```` ```cpl2 ```` block is a whole program followed by its output). Spec:
 `openspec/specs/generators` (plus requirements in `foreach-statement`, `generic-inference`, `contract-verifier`, `native-translation`,
 `builtin-descriptions`); the change is archived as `2026-12-25-generatori`.
+
+**Generators in `native auto`** (change generatori-in-cpp): a generator is translated like any other func, always with a mixed body; only hand-written `native` stays `a generator cannot be 'native'`. The C++ function runs from one resume to the next `yield`: there it moves its variables into a struct (`statoM`, `yieldM`,
+`componiM` in `misto.c`), records which `yield` it is at and returns; at the next resume it takes them back and does a `goto` after that `yield`. This is legal only because `yield` is never inside a `try` or an `own`, and all C++ variables are declared at the top: **keep both true; a new kind of C++ variable in a body must also go into the
+state.** Of the stack slots only those below a `yield` are saved (`pilaYield`). Objects need nothing: they are in the generator's frame and in its piece of stack. P-code: `GENERATOR`, `LINE`, `NATIVE`, body (no new pcode); every resume runs `NATIVE` (`pcodeNative::generatore`), which after a `yield` leaves `pc` on itself. `yield` is
+the usual pcode through `step`, its type checked also without `-c`. **Interface version 5** (`cpl2_native.h`): `cpl2_call5` = `cpl2_call4` + the state pointer and its destroy function, owned by `generatorObj` (`liberaStato`: at the end, on an error, on `Close`, when collected); a generated file declares 5 only with a translated generator.
+A started generator cannot be handed to a thread, so the state never moves. A generator with a computation between two `yield`s: 255 -> 4 ms; a million `yield i`: 105 -> 74 ms; one that only passes strings on: 135 -> 150 ms. Callgrind: start-up only, +2 `Ir` per element of an interpreted generator. Tests: `test/native_generatori.cpl`, and in
+`native_test.sh` 32 random programs translated (`SEMEG=100` for others; `CPL2=<interpreter>` for another interpreter). Not kept: a library of version 5 among the fixtures (`test/native_v5/`). Spec: `native-translation`, `generators`, `native-libraries`; the change is archived as `2026-12-31-generatori-in-cpp` with one open task, the check on Windows.
 
 **Threads** (change thread-a-turno): `start f(x)` runs a func, proc or method written in cpl2 in a thread and gives a `thread[T]` (`Join`, `Result`, `Finished`; built-ins `Join(tt)`, `JoinAny(tt)` = position of the first finished). **They take turns**: real system threads, but only the one holding the turn runs p-code or touches a cpl2 object.
 The turn passes at waits (pipes, `Exec`, `Wait`, sockets, `Sleep`, `Join`, `own`: `attesa.h`, called by the C++ files without interpreter objects) and, when somebody has been waiting for some milliseconds, between two lines, by swapping the entry of `P_LINE` (`armaDone`): without threads nothing is tested. **`turni.cpp`**

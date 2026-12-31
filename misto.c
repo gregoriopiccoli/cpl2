@@ -61,6 +61,7 @@ static int effettoP(int i,int* pop,int* push,int* guarda){
 	case P_DICT: *pop=2*n;*push=1; return 1;
 	case P_THREAD_TYPE: *pop=n;*push=1; return 1;                  // change thread-a-turno
 	case P_OWN: case P_ENDOWN: return 1;
+	case P_YIELD: *pop=1; return 1;                                 // change generatori-in-cpp
 	case P_OWN_WHEN: *pop=1; return 1;
 	case P_START: *pop=n+1;*push=1; return 1;
 	case P_CALL: case P_FUNC_TYPE: case P_GENERIC_INST: case P_MULTISLICE: *pop=n+1;*push=1; return 1;
@@ -869,6 +870,34 @@ static void apriTry(int i){
 }
 static void verso(int l){unisci(l);vai(l);vivo=0;}
 
+// --- generatori (change generatori-in-cpp). La funzione C++ gira da una ripresa al prossimo yield: li' mette via le sue
+// variabili in uno stato (struct g<k>, dell'oggetto generatore) ed esce; alla ripresa le riprende e salta dopo lo yield.
+// Uno yield non sta mai dentro un try ne' un own, quindi il salto non entra in un blocco. Gli oggetti sono al loro posto:
+// nel frame del generatore e sulla pila, che l'interprete rimette com'era
+
+static int eGeneratore(int k){                         // GENERATOR sta subito prima di NATIVE
+	int i=thePos[k].nat-1;
+	while (i>0 && theP[i].cod==P_LINE) i--;
+	return i>0 && theP[i].cod==P_GENERATOR;
+}
+static int nYield,pilaYield;                           // quelli gia' tradotti, e quanti valori restano al piu' sotto a uno di loro
+static void yieldM(int i){
+	for(int k=0;k<sp;k++) if (k==sp-1 || (st[k].k!='v' && st[k].k!='O' && st[k].k!='P')) inPila(k);
+	usaFrame=1;nPassi++;
+	scrivi(tf("m.passo(%d);",theK[i]));
+	sp--;
+	if (sp>pilaYield) pilaYield=sp;
+	nYield++;
+	scrivi(tf("g_r = %d; goto fuori;",nYield));
+	scrivi(tf("Y%d:;",nYield));
+}
+// una variabile C++ del corpo: nello stato, e come si riprende e si mette via
+static void statoM(testoC* campi,testoC* dentro,testoC* fuori,const char* tipo,const char* nome){
+	aggiungi(campi,tf(" %s %s{};",tipo,nome));
+	aggiungi(dentro,tf(" %s=std::move(g->%s);",nome,nome));
+	aggiungi(fuori,tf(" g.%s=std::move(%s);",nome,nome));
+}
+
 // --- own (change own-in-cpp): prende le variabili fuori da un try, che dentro ha la condizione e il corpo
 
 static int fineOwn(int i){                             // l'ENDOWN di OWN i: un own non ne contiene altri
@@ -1088,6 +1117,7 @@ static void istruzioneM(int i,int fine,int daFunc){
 		vivo=0;
 		return;
 	case P_TRY: apriTry(i); return;
+	case P_YIELD: yieldM(i); return;
 	case P_OWN: apriOwn(i); return;
 	case P_OWN_WHEN:
 		inPila(sp-1);
@@ -1203,7 +1233,7 @@ static void inizioM(int k){
 	memset(slotUsato,0,sizeof(slotUsato));
 	nSlotC=0;
 	sp=0;vivo=1;rigaScritta=-1;cambiato=0;riga=x->riga;
-	nProve=0;nIstr=nPassi=0;usaFrame=0;
+	nProve=0;nIstr=nPassi=0;usaFrame=0;nYield=pilaYield=0;
 	for(int j=0;j<x->n;j++) {
 		if (semplicePar(x,j) && !inElenco(theFrame,nFrame,x->parm[j])) {
 			int v=varDichiara(x->parm[j],tipoDiFirma(x->tipi[j]),NULL,nilDiFirma(x->tipi[j]));
@@ -1248,8 +1278,7 @@ static void preparaM(int k){
 }
 static const char* componiM(int k,const char* ris){
 	nativa* x=&theNative[k];
-	testoC b={NULL,0,0};
-	(void)x;
+	testoC b={NULL,0,0},campi={NULL,0,0},dentro={NULL,0,0},fuori={NULL,0,0};
 	aggiungi(&b,tf("static %s %s {\n",ris,firmaM(k)));
 	int posto=0;
 	for(int v=0;v<nVars;v++) {
@@ -1257,21 +1286,44 @@ static const char* componiM(int k,const char* ris){
 			int j=-1;
 			for(int q=0;vars[v].parm && q<x->n;q++) if (strcmp(x->parm[q],vars[v].nome)==0) j=q;
 			if (vars[v].frame) continue;
-			if (vars[v].parm) {if (vars[v].usata || vars[v].scritta) aggiungi(&b,tf("  cpl2_object %s=m.o->argument(m.x,%d);\n",vars[v].c,j));}
-			else aggiungi(&b,tf("  cpl2_object %s=m.o->nil;\n",vars[v].c));
+			if (vars[v].parm) {if (vars[v].usata || vars[v].scritta) aggiungi(&b,tf("  cpl2_object %s=m.o->argument(m.x,%d);\n",vars[v].c,j));}   // dal frame: anche a ogni ripresa
+			else {
+				aggiungi(&b,tf("  cpl2_object %s=m.o->nil;\n",vars[v].c));
+				statoM(&campi,&dentro,&fuori,"cpl2_object",vars[v].c);
+			}
 		} else if (vars[v].parm) {
 			int rif=vars[v].t=='s' && !vars[v].scritta;
 			aggiungi(&b,tf("  %s%s%s %s=p_%s;\n",rif?"const ":"",cTn(vars[v].t,vars[v].nv),rif?"&":"",vars[v].c,vars[v].nome));
-		} else aggiungi(&b,tf("  %s %s{};\n",cTn(vars[v].t,vars[v].nv),vars[v].c));
+			if (vars[v].scritta) statoM(&campi,&dentro,&fuori,cTn(vars[v].t,vars[v].nv),vars[v].c);
+		} else {
+			aggiungi(&b,tf("  %s %s{};\n",cTn(vars[v].t,vars[v].nv),vars[v].c));
+			statoM(&campi,&dentro,&fuori,cTn(vars[v].t,vars[v].nv),vars[v].c);
+		}
 	}
 	for(int q=0;q<MAX_PILA_T;q++) for(int t=0;t<4;t++) for(int n=0;n<2;n++)
-		if (slotUsato[q][t][n]) aggiungi(&b,tf("  %s s%d_%s%c{};\n",cTn("ifbs"[t],n),q,n?"n":"","ifbs"[t]));
+		if (slotUsato[q][t][n]) {
+			const char* s=tf("s%d_%s%c",q,n?"n":"","ifbs"[t]);
+			aggiungi(&b,tf("  %s %s{};\n",cTn("ifbs"[t],n),s));
+			if (q<pilaYield) statoM(&campi,&dentro,&fuori,cTn("ifbs"[t],n),s);     // piu' in su, a uno yield non c'e' niente
+		}
+	for(int i=0;i<nSlotC;i++) {
+		const char* s=tf("s%d_%s",theSlotC[i].k,theSlotC[i].nome);
+		if (theSlotC[i].k<pilaYield) statoM(&campi,&dentro,&fuori,theSlotC[i].tipo,s);
+	}
 	for(int i=0;i<nSlotC;i++) aggiungi(&b,tf("  %s s%d_%s{};\n",theSlotC[i].tipo,theSlotC[i].k,theSlotC[i].nome));
 	for(int d=1;d<=maxDiretto;d++) if (strstr(corpo.t?corpo.t:"",tf("d%d = m.metodo",d))) {aggiungi(&b,tf("%s d%d=0",posto?",":"  int",d));posto=1;}
 	if (posto) aggiungi(&b,";\n");
 	if (siti.t) aggiungi(&b,siti.t);
+	if (nYield>0) {
+		const char* s=tf("  int g_r=0;\n  struct stato { int r=0;%s };\n  if (stato* g=m.ripresa<stato>()) {\n   %s\n    switch (g->r) {",campi.t?campi.t:"",dentro.t?dentro.t:"");
+		aggiungi(&b,s);
+		for(int y=1;y<=nYield;y++) aggiungi(&b,tf(" case %d: goto Y%d;",y,y));
+		aggiungi(&b," }\n  }\n");
+	}
 	if (corpo.t) aggiungi(&b,corpo.t);
+	if (nYield>0) aggiungi(&b,tf("fuori: {\n    stato& g=m.sospendi<stato>();\n    g.r=g_r;%s\n  }\n",fuori.t?fuori.t:""));
 	aggiungi(&b,"}\n");
+	free(campi.t);free(dentro.t);free(fuori.t);
 	return tieni(b.t);
 }
 static const char* traduciCorpoM(int k){

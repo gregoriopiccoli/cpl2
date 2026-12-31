@@ -761,6 +761,7 @@ public:
   string impronta;                    // " #..." di una func native auto, "" altrimenti (change traduzione-cpp)
   const cpl2_function* funzione=nullptr;
   bool misto=false;                   // change oggetti-cpp: " #m...", il corpo usa anche gli oggetti dell'interprete
+  bool generatore=false;              // change generatori-in-cpp: il corpo di un generatore, gira a ogni ripresa
   vector<int> pcs;                    // solo misto: il pc di ogni istruzione del corpo, LINE escluse
   void numeraCorpo(class pcodeProgram& prg);
   explicit pcodeNative(const string& s);

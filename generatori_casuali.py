@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 # Programmi casuali con i generatori (change generatori), confrontati con un modello in Python:
-#   generatori_casuali.py <primo seme> <quanti> <directory> [--verify]
+#   generatori_casuali.py <primo seme> <quanti> <directory> [--verify] [nativo]
 # Per ogni seme scrive p<seme>.cpl, lo esegue con ./cpl2 -c e ne confronta l'uscita con quella del modello (un
 # programma che nel modello fa troppi passi si salta). Con --verify guarda anche che nessun assert, Next o pre dichiarato
-# proved da ./cpl2-verify sia la riga in cui l'esecuzione si ferma. Si lancia dalla radice del progetto.
+# proved da ./cpl2-verify sia la riga in cui l'esecuzione si ferma. Con nativo il programma e' tradotto in C++. Si lancia dalla radice del progetto.
 import random,subprocess,sys,os
 primo,quanti,cart=int(sys.argv[1]),int(sys.argv[2]),sys.argv[3]
-VER='--verify' in sys.argv
 qui=os.path.dirname(os.path.abspath(__file__))
+VER='--verify' in sys.argv
+NAT='nativo' in sys.argv[4:]                 # change generatori-in-cpp
+INT=os.environ.get('CPL2',qui+'/cpl2')       # un altro interprete
 MODELLO='''
 class Err(Exception):
     def __init__(s,r,m): s.r=r;s.m=m
@@ -146,7 +148,7 @@ class Prog:
                 s.cp(ic+1,'? %s.Line(), ":", %s.Message()'%(e,e)); s.py(ip+1,'out.append(str(%s.r)+":"+%s.m)'%(e,e)); s.cp(ic,'end')
     def programma(s):
         R=s.R; s.glob=['x0','x1','x2']; s.gen=[]
-        s.cp(0,'var int! x0 := 1, x1 := 2, x2 := 3'); s.cp(0,'func int vuoto(int! a, int! b) generator'); s.cp(0,'end')
+        s.cp(0,'module native auto' if NAT else ''); s.cp(0,'var int! x0 := 1, x1 := 2, x2 := 3'); s.cp(0,'func int vuoto(int! a, int! b) generator'); s.cp(0,'end')
         s.py(0,"G={'x0':1,'x1':2,'x2':3}"); s.py(0,'def vuoto_(a,b):'); s.py(1,'return'); s.py(1,'yield'); 
         s.py(0,'def vuoto(a,b,r): return Gen(vuoto_(a,b))'); s.py(0,"G['gm']=vuoto(0,0,0)")
         s.cp(0,'var generator[int]! gm := vuoto(0, 0)'); s.gen.append('vuoto')
@@ -176,8 +178,9 @@ for seme in range(primo,primo+quanti):
     try: exec(MODELLO+'\nPRE=%r\n'%P.pre+'\n'.join(P.p),amb)
     except amb['Fuel']: saltati+=1; continue
     f=os.path.join(cart,'p%d'%seme); open(f+'.cpl','w').write('\n'.join(P.c)+'\n')
-    q=subprocess.run([qui+'/cpl2-comp',f+'.cpl'],capture_output=True)
-    q=q if q.returncode else subprocess.run([qui+'/cpl2','-c',f],capture_output=True,timeout=20)
+    q=subprocess.run([qui+'/cpl2-comp']+['--build']*NAT+[f+'.cpl'],capture_output=True,env=dict(os.environ,CPL2_CXXFLAGS='-O0',CPL2_STACK_CHECK='1'))
+    if NAT and not os.path.exists(f+'.so'): male+=1; print('SENZA LIBRERIA',seme,q.stderr.decode()); continue
+    q=q if q.returncode else subprocess.run([INT,'-c',f],capture_output=True,timeout=60)
     u=(q.stdout+q.stderr).decode()
     if u!=''.join(x+'\n' for x in out): male+=1; print('DIVERSO',seme); open(f+'.py.out','w').write('\n'.join(out)+'\n'); open(f+'.cpl.out','w').write(u)
     fatti+=1

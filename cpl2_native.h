@@ -10,7 +10,7 @@
 #define CPL2_NATIVE_H
 #include <stdint.h>
 
-#define CPL2_NATIVE_VERSION 4
+#define CPL2_NATIVE_VERSION 5
 
 // CPL2_ARRAY e CPL2_DICT (versione 3): i e' il numero del contenitore, valido solo durante la chiamata;
 // CPL2_OTHER: un valore di un altro tipo, letto da un contenitore
@@ -129,6 +129,14 @@ typedef struct cpl2_call4 {
   const cpl2_objects* objects;
 } cpl2_call4;
 
+// versione 5 (change generatori-in-cpp): il corpo di un generatore. *state e' suo, NULL alla prima ripresa: quando la
+// funzione esce a uno yield ci lascia le sue variabili, e *destroy le libera (la chiama l'interprete, una volta sola)
+typedef struct cpl2_call5 {
+  cpl2_call4 base;
+  void** state;
+  void (**destroy)(void* state);
+} cpl2_call5;
+
 typedef struct cpl2_function {
   const char* name;
   const char* signature;               // "func int! (int!)": confrontata con quella del .pcd; per una
@@ -137,7 +145,7 @@ typedef struct cpl2_function {
 } cpl2_function;
 
 typedef struct cpl2_library {
-  int32_t version;                     // la versione che serve: 4 se un corpo tradotto usa gli oggetti dell'interprete, 3 se una func tradotta riceve o da' un array o un
+  int32_t version;                     // la versione che serve: 5 se c'e' un generatore tradotto, 4 se un corpo tradotto usa gli oggetti dell'interprete, 3 se una func tradotta riceve o da' un array o un
                                        // dict, 2 se c'e' una func tradotta, 1 altrimenti
   const char* module;                  // solo informativo
   int32_t count;

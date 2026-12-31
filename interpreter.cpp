@@ -2319,6 +2319,9 @@ __attribute__((noinline,cold)) void pcodeNative::numeraCorpo(pcodeProgram& prg){
   int i=0;
   while (&prg.get(i)!=this) i++;
   pcs.clear();
+  int g=i-1;
+  while (g>0 && prg.get(g).getCode()==P_LINE) g--;
+  generatore=g>0 && prg.get(g).getCode()==P_GENERATOR;
   for (i++;i<prg.size() && !(prg.get(i).getCode()==P_LABEL && prg.get(i).getIntValue()==label);i++)
 	if (prg.get(i).getCode()!=P_LINE && prg.get(i).getCode()!=P_QUESTION && prg.get(i).getCode()!=P_CHECK) pcs.push_back(i);
 }
@@ -11426,7 +11429,13 @@ public:
   obj* valore=nullptr;                                   // l'ultimo elemento: anche consegnato, finche' non se ne chiede un altro
   bool pronto=false;                                     // valore e' da consegnare
   bool ceduto=false,inCorso=false;
+  // change generatori-in-cpp: il corpo tradotto tiene qui le sue variabili fra due riprese
+  void* stato=nullptr;
+  void (*distruggi)(void*)=nullptr;
+  int base=0;                                            // sp di chi consuma, sotto a pezzo
   generatorObj(obj* t,procObj* f,pcodeProgram* p,int c):tipoG{t},func{f},prg{p},pc{c}{}
+  virtual ~generatorObj(){liberaStato();}
+  void liberaStato(){if (stato!=nullptr) {distruggi(stato);stato=nullptr;}}
   virtual void trace(Tracer& t) override {
 	t(tipoG);t(func);
 	if (frame!=nullptr) t(frame);
@@ -11449,7 +11458,7 @@ public:
 	if (inCorso) throw domain_error(string(chi)+": the generator is running");
   }
   void finisci() {
-	frame=nullptr;pezzo.clear();
+	frame=nullptr;pezzo.clear();liberaStato();
 	if (pronto) valore=nullptr;
 	pronto=false;
   }
@@ -11484,6 +11493,7 @@ __attribute__((noinline)) bool generatorObj::riprendi(interp& in){
   try {
 	{
 	  guardia g{in,this};
+	  base=in.sp;
 	  in.stack.insert(in.stack.end(),pezzo.begin(),pezzo.end());
 	  in.sp+=(int)pezzo.size();
 	  pezzo.clear();
@@ -13111,16 +13121,20 @@ __attribute__((noinline)) void pcodeNative::eseguiMisto(interp& interpreter) con
   e.pcs=&pcs;
   e.context=c;
   e.prg=interpreter.prg;
-  e.base=interpreter.sp;
+  const int pc=interpreter.pc;
+  generatorObj* g=generatore?theGeneratore:nullptr;      // change generatori-in-cpp
+  e.base=g!=nullptr?g->base:interpreter.sp;
   if (theOggettiNativi.nil==nullptr) theOggettiNativi.nil=theNil.get();
-  cpl2_call4 chiamata{{{{static_cast<esitoNativo*>(&e),nativoRisultato,nativoErrore},nativoRaise},&theContenitoriNativi},&theOggettiNativi};
-  funzione->call(&chiamata.base.base.base,a);
+  cpl2_call5 chiamata{{{{{static_cast<esitoNativo*>(&e),nativoRisultato,nativoErrore},nativoRaise},&theContenitoriNativi},&theOggettiNativi},
+	                  g!=nullptr?&g->stato:nullptr,g!=nullptr?&g->distruggi:nullptr};
+  funzione->call(&chiamata.base.base.base.base,a);
   if (theSecondario && dafermare()) throw filoFermato{};   // un catch tradotto l'ha preso (change thread-a-turno)
   if (e.sollevata!=nullptr) rethrow_exception(e.sollevata);
   if (e.errore) {
 	if (e.riga>0) erroreTradotto(e,interpreter.prg->nome);
 	throw domain_error(e.testo);
   }
+  if (g!=nullptr && g->ceduto) {interpreter.pc=pc-1;return;} // uno yield: la prossima ripresa ricomincia da NATIVE
   risultato(c,e,nullptr);
   interpreter.pc=interpreter.prg->getLabelPos(label);
 }

@@ -466,7 +466,7 @@ Dell'interprete:
 | `native 'f': the library has ..., expected ...` | la firma è cambiata: rifai la libreria |
 | `native 'f': not found in the library ...` | la func è nuova: rifai la libreria |
 | `it is not a cpl2 native library` | non è stato compilato anche `x_native.cpp` |
-| `library version 5, this interpreter knows up to 4` | la libreria è fatta per un cpl2 più nuovo |
+| `library version 6, this interpreter knows up to 5` | la libreria è fatta per un cpl2 più nuovo |
 | `native 'f': the cpl2 body has changed: the cpl2 body is used` | solo una nota, per `native auto`: rifai la libreria (sezione 16) |
 | `native 'f' has no cpl2 body` | `--no-native` con una func solo in C++ |
 
@@ -560,9 +560,9 @@ all'interprete:
 | chiamare un metodo tradotto dello stesso modulo, con parametri e risultato semplici | chiamare gli altri metodi, i metodi generici |
 | array e dizionari di valori semplici, nelle func che non usano altri oggetti | array e dizionari nelle altre func |
 
-Fanno eccezione i **generatori** (`docs/generatori in cpl2.md`): il loro corpo resta sempre all'interprete. Scritto sulla firma, `native auto` è
-l'errore `a generator cannot be 'native'`; con `module native auto` o `class ... native auto` la func resta interpretata. Chi li consuma si
-traduce.
+Anche i **generatori** (`docs/generatori in cpl2.md`) si traducono, con `native auto` sulla firma, sulla classe o sul modulo. Fra un elemento e
+l'altro il C++ conserva le sue variabili e riparte da dopo lo `yield`. Conviene quando fra due `yield` c'è un calcolo: consegnare un elemento passa
+comunque dall'interprete. `native` senza `auto` su un generatore resta l'errore `a generator cannot be 'native'`.
 
 Un metodo ridefinito funziona come sempre: si esegue la versione della classe dell'oggetto, anche se quella classe non è
 tradotta o sta in un altro modulo.
@@ -575,6 +575,9 @@ Tempi su questa macchina:
 | visitare 5 milioni di nodi di una lista, con un metodo per nodo | 690 ms | 160 ms |
 | sommare `quantita * prezzo` di 100000 oggetti in un array | 16 ms | 6 ms |
 | aumentare un milione di volte una variabile del modulo | 110 ms | 54 ms |
+| un generatore che cerca i numeri primi fino a 100000 | 255 ms | 4 ms |
+| un generatore che consegna un milione di `int` senza calcoli | 105 ms | 74 ms |
+| un generatore che consegna 600000 stringhe lette da un array | 135 ms | 150 ms |
 | creare un milione di nodi, chiamando dall'esterno un metodo di due righe | 380 ms | 430 ms |
 
 - Conviene dove un corpo fa calcoli o cicli su oggetti che esistono già.
@@ -594,7 +597,7 @@ end
 la nota è `c.cpl:1: note: native 'piuUno': 3 of 4 instructions run in the interpreter`.
 
 Il file generato chiede un interprete che conosca la versione 4 dell'interfaccia solo se almeno un corpo usa
-l'interprete, e include anche `cpl2_oggetti.h`. In `<modulo>_native.h` quei corpi non ci sono: il tuo C++ non può
+l'interprete, la 5 se fra questi c'è un generatore, e include anche `cpl2_oggetti.h`. In `<modulo>_native.h` quei corpi non ci sono: il tuo C++ non può
 chiamarli.
 
 ### Array e dizionari

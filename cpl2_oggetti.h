@@ -96,6 +96,16 @@ struct M {
 	catch (const std::exception& e) {std::string t=e.what();o->caught(x,altezza,daCatch,0,nullptr,t.data(),(int64_t)t.size());}
 	catch (...) {o->caught(x,altezza,daCatch,0,nullptr,"unknown C++ exception",21);}
   }
+  // un generatore (change generatori-in-cpp): lo stato lasciato all'ultimo yield, nullptr la prima volta
+  template<class S> S* ripresa(){return static_cast<S*>(*reinterpret_cast<const cpl2_call5*>(c)->state);}
+  template<class S> S& sospendi(){
+	const cpl2_call5* k=reinterpret_cast<const cpl2_call5*>(c);
+	if (*k->state==nullptr) {
+	  *k->state=new S;
+	  *k->destroy=[](void* s){delete static_cast<S*>(s);};
+	}
+	return *static_cast<S*>(*k->state);
+  }
   void fineCatch(int preso){o->caught_end(x,preso);}
   void fineFinally(){se(o->finish(x),0);}
 };

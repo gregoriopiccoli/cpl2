@@ -340,7 +340,7 @@ Del compilatore:
 | `a generator cannot have reference parameters` | `T@ x`: la variabile di chi chiama potrebbe non esserci più |
 | `'result' cannot be used in a generator` | i valori li dà `yield` |
 | `'post' cannot be used in a generator` | anche con la freccia `>> B` |
-| `a generator cannot be 'native'` | anche `native auto` |
+| `a generator cannot be 'native'` | con il C++ scritto a mano; `native auto` va bene |
 
 ## 8. `verify`
 
@@ -396,7 +396,7 @@ g.Eof()`.
 - Il corpo può essere vuoto o non arrivare a nessun `yield`: il generatore è finito da subito.
 - Un generatore si stampa `<generator m.pari>`. `const` non lo congela, `Clone()` di un contenitore non lo copia (la copia usa lo stesso), `Save` lo
   rifiuta.
-- Con `module native auto` o `class ... native auto` i generatori restano all'interprete; le func che li consumano si traducono.
+- Con `native auto` un generatore si traduce in C++ come le altre func (`docs/librerie native in cpl2.md`, 16).
 - Nei `for each` paralleli (`{k:v for each int k:int v in a : b}`) i due generatori devono finire insieme.
 
 ## 10. Cosa non c'è ancora

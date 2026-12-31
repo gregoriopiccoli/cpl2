@@ -1,0 +1,312 @@
+-- generatori tradotti in C++ (change generatori-in-cpp). runtest li esegue in cpl2; native_test.sh con la libreria: la stessa uscita
+module native auto
+-- fra uno yield e l'altro restano le variabili di ogni tipo, i limiti dei cicli e gli oggetti
+func any misto(int! n, str s, array[int] a) generator
+  var float! f := 0.5
+  var bool b
+  var str t := s + "-"
+  var array[str] visti := []
+  var any vuota
+  for int i := n downto 1 step -2
+    f := f * 2
+    b := i mod 3 = 0
+    t := t + "x"
+    visti.Append(t)
+    yield i
+    yield f
+    yield b
+    yield t
+    yield vuota
+    for each int x, int k in a with x > 1
+      yield x * 10 + k
+      vuota := [x, k]
+      n := n + x
+    end
+  end
+  yield visti
+  yield n
+  s := "fine " + s
+  yield s
+end
+var any m := misto(5, "è", [1, 2, 3])
+while not m.Eof()
+  ??m.Next(), " "
+end
+? ""
+-- il parametro riscritto e quello che resta, due oggetti alla volta
+func int! scala(int! da, int! passo) generator
+  while true
+    yield da
+    da := da + passo
+  end
+end
+var any s1 := scala(1, 10), s2 := scala(100, -1)
+? s1.Next(), " ", s2.Next(), " ", s1.Next(), " ", s2.Next(), " ", s1.Next()
+-- switch, repeat, cicli annidati, yield in ogni ramo
+func str rami(int! n) generator
+  var int! i := 0
+  repeat
+    switch i mod 4
+    case 0
+      yield "zero"
+    case 1
+      for int j := 1 to 2
+        for int k := j to 2
+          yield Str(j) + Str(k)
+        end
+      end
+    case 2
+      if i > 3
+        yield "sei"
+      else
+        yield "due"
+      end
+    else
+      yield "altro"
+    end
+    i := i + 1
+  until i > n
+end
+? [x for each str x in rami(7)]
+-- senza yield, uno solo, uno mai raggiunto
+func int niente() generator
+end
+func int uno() generator
+  yield 1
+end
+func int mai(bool! b) generator
+  if b
+    yield 1
+  end
+end
+? [x for each int x in niente()], [x for each int x in uno()], [x for each int x in mai(false)], [x for each int x in mai(true)]
+-- catene e ricorsione
+func int filtro(generator[int]! g, int! p) generator
+  for each int x in g with x mod p <> 0
+    yield x
+  end
+end
+func int crivello(int! quanti) generator
+  var generator[int]! g := scala(2, 1)
+  for int i := 1 to quanti
+    var int! p := g.Next()
+    yield p
+    g := filtro(g, p)
+  end
+end
+? [x for each int x in crivello(12)]
+func str hanoi(int! n, str! a, str! b, str! c) generator
+  if n > 0
+    for each str x in hanoi(n - 1, a, c, b)
+      yield x
+    end
+    yield a + b
+    for each str x in hanoi(n - 1, c, b, a)
+      yield x
+    end
+  end
+end
+? [x for each str x in hanoi(3, "A", "B", "C")]
+-- errori: la riga del corpo; poi il generatore e' finito
+func int guasto(int! n) generator
+  var str t := "un testo abbastanza lungo da non stare in linea"
+  yield n
+  try
+    ? 1 / t
+  catch (error e)
+    ? "preso ", e.Line()
+  end
+  yield t.Len
+  yield 10 div (n - n)
+  yield 3
+end
+proc prova(any g)
+  try
+    while true
+      ? g.Next()
+    end
+  catch (error e)
+    ? e.Module(), ":", e.Line(), ": ", e.Message()
+  end
+  ? g.Eof()
+end
+prova(guasto(7))
+func int tipo(any x) generator
+  yield 1.5
+  yield x
+end
+type int with this > 0 positivo
+func positivo pos() generator
+  yield 1
+  yield -1
+end
+func float fl() generator
+  yield 1
+end
+func int nullo() generator
+  var int! i
+  yield 1
+  yield i
+end
+func int! escluso() generator
+  yield nil
+end
+prova(tipo("a"))
+prova(pos())
+prova(fl())
+prova(nullo())
+prova(escluso())
+-- pre e tipi alla chiamata, non al primo Next
+func int conpre(int! n) generator n > 0 >>
+  yield n
+end
+try
+  conpre(0)
+catch (error e)
+  ? e.Line(), ": ", e.Message()
+end
+prova(conpre(2))
+-- se stesso mentre gira
+var any io
+func int se() generator
+  yield 1
+  yield io.Next()
+end
+io := se()
+prova(io)
+-- metodi, attributi, inherited, invarianti, chiamate dirette fra una ripresa e l'altra
+class conto
+  invariant tot >= 0 : "tot negativo"
+  var int! tot := 0
+  func int! doppio(int! x)
+    result := x * 2
+  end
+  func int! passi(int! n) generator
+    for int i := 1 to n
+      tot := tot + doppio(i)
+      yield tot
+    end
+  end
+  func int! male() generator
+    yield 1
+    tot := -1
+    yield 2
+  end
+end
+class conto2(conto)
+  func int! passi(int! n) generator
+    for each int! x in inherited(n)
+      yield -x
+    end
+    yield this.tot
+  end
+end
+var conto2 c := conto2()
+? [x for each int x in c.passi(3)], c.tot
+prova(c.male())
+-- generici: func, metodo, classe
+func [T] T due(T x) generator
+  yield x
+  yield x
+end
+class [T] pila
+  var array[T] a := []
+  proc metti(T x)
+    a.Append(x)
+  end
+  func T giu() generator
+    for int i := a.Len - 1 downto 0
+      yield a[i]
+    end
+  end
+  func [U] any con(U u) generator
+    for each T x in a
+      yield x
+      yield u
+    end
+  end
+end
+var any p := pila[str]()
+p.metti("a")
+p.metti("b")
+? [x for each any x in due(3)], [x for each any x in due[str]("z")], [x for each str x in p.giu()], [x for each any x in p.con(1)]
+-- il corpo separato e native auto sulla firma
+func int separato(int! n) generator ...
+func int firmato(int! n) generator native auto
+  yield n
+  yield n + 1
+end
+func int lontano(int! n) generator native auto ...
+... func separato
+  yield n
+  yield n * n
+end
+... func lontano
+  for int i := 1 to n
+    yield i * i
+  end
+end
+? [x for each int x in separato(4)], [x for each int x in firmato(4)], [x for each int x in lontano(4)]
+-- variadici e default
+func any vari(int! a := 7, any r ..., int d*) generator
+  yield a
+  for each any x in r
+    yield x
+  end
+  yield d.Len
+end
+? [x for each any x in vari()], [x for each any x in vari(1, "b", 2.5, k := 3)]
+-- @ di una variabile del corpo, own, variabili del modulo
+var int n0 := 0 shared
+proc piu(int@ x)
+  x := x + 5
+end
+func int rif() generator
+  var int k := 1
+  yield k
+  piu(@k)
+  yield k
+  own n0
+    n0 := n0 + k
+  end
+  piu(@k)
+  yield k
+end
+? [x for each int x in rif()]
+own n0
+  ? n0
+end
+-- chiuso a meta', lasciato a meta': lo stato si libera
+func str lunghi() generator
+  var str t := "un testo abbastanza lungo da non stare in linea"
+  var array[str] a := [t]
+  while true
+    t := t + "."
+    a.Append(t)
+    yield t
+  end
+end
+proc tanti(int! n)
+  var int! tot := 0
+  for int i := 1 to n
+    var any g := lunghi()
+    tot := tot + g.Next().Len + g.Next().Len
+    if i mod 2 = 0
+      g.Close()
+    end
+  end
+  ? tot
+end
+tanti(3000)
+-- un generatore non cominciato passa a un thread, uno creato la' ci lavora
+func int! somma(generator[int]! g, int! quanti)
+  result := 0
+  for int i := 1 to quanti
+    result := result + g.Next()
+  end
+  for each int! x in crivello(quanti)
+    result := result + x
+  end
+end
+var any t1 := start somma(scala(1, 1), 50), t2 := start somma(scala(2, 2), 20)
+? t1.Result(), " ", t2.Result()

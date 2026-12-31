@@ -246,3 +246,10 @@ funzionare, e la libreria SHALL NOT dipendere dalle classi C++ interne dell'inte
 #### Scenario: una libreria della versione 3
 - **WHEN** la libreria di `test/native_v3`, generata con la versione 3, si usa con un interprete che conosce la 4
 - **THEN** l'uscita del suo programma non cambia
+
+### Requirement: Versione 5 per i generatori
+Una libreria con un generatore tradotto SHALL dichiarare la versione 5 dell'interfaccia; le altre SHALL dichiarare la versione di prima. L'interprete SHALL accettare le versioni da 1 a 5.
+
+#### Scenario: solo dove serve
+- **WHEN** si generano due moduli `native auto` che usano oggetti, uno solo con un generatore
+- **THEN** il suo raccordo dichiara la versione 5 e l'altro la 4

@@ -3454,7 +3454,8 @@ int generatoreFirma(parserState* s,int m){
 	posizioniAzzera(s);
 	return m|4;
 }
-// alla fine del corpo, prima di contrattiChiudi (senza post ne' old la cornice non ha intervalli)
+// alla fine del corpo, prima di contrattiChiudi (senza post ne' old la cornice non ha intervalli). Dopo nativoRiprendi: GENERATOR
+// sta prima di NATIVE, che gira a ogni ripresa (change generatori-in-cpp)
 static void generatoreCorpo(parserState* s){
 	if (!scopeGeneratore(s) || s->nCornici==0) return;
 	emit_inserisci(s->cornici[s->nCornici-1].finePre,P_GENERATOR,"");
@@ -4610,7 +4611,7 @@ void eventoNativo(parserState* s){
 }
 void nativoControlla(parserState* s){
 	if (s->descrittivo || s->inConst) return;   // const ... native: costanteNativa
-	if (scopeGeneratore(s)) {errorePuro(s,s->nativeRiga,s->nativeColonna,s->nativeByte,"a generator cannot be '%s'\n","native");return;}
+	if (scopeGeneratore(s) && !nativoAutomatica) {errorePuro(s,s->nativeRiga,s->nativeColonna,s->nativeByte,"a generator cannot be '%s'\n","native");return;}
 	scope* f=s->nScopi>0?&s->scopi[s->nScopi-1]:NULL;
 	if (replOpzione)
 		errorePuro(s,s->nativeRiga,s->nativeColonna,s->nativeByte,"'%s' is not allowed in the interactive session\n","native");
@@ -4814,7 +4815,7 @@ void redefChiudi(parserState* s){
 // la fine della firma di una func, proc o metodo senza native: in un modulo o in una classe segnati e' native auto
 void corpoAuto(parserState* s){
 	free(nativoTesto);nativoTesto=NULL;
-	if (s->descrittivo || replOpzione || s->nScopi<2 || scopeGeneratore(s)) return;   // un generatore resta interpretato
+	if (s->descrittivo || replOpzione || s->nScopi<2) return;
 	scope* c=&s->scopi[s->nScopi-2];
 	if (s->moduloAuto || (c->funzione==SCOPE_CLASSE && c->segnoAuto)) nativoAutoFirma(s);
 }
@@ -4841,6 +4842,7 @@ void nativoAutoChiudi(parserState* s){
 	c.riga=s->autoRiga;c.colonna=s->autoColonna;
 	c.nome=s->nScopi>0 && s->scopi[s->nScopi-1].nome?s->scopi[s->nScopi-1].nome:"";
 	nativoRiprendi(s,&c);
+	generatoreCorpo(s);
 	contrattiChiudi(s);
 	s->ripresaInizio=s->autoInizio;
 	nativoPost(s,&c,nativoLabel);
@@ -5505,12 +5507,13 @@ static int raccordoNativo(const char* sorgente,const char* pcd){
 	for(int i=0;i<nNative;i++) automatiche+=theNative[i].automatica;
 	int contenitori=0;                             // change contenitori-cpp: un array o un dict in una firma
 	int misti=0;                                   // change oggetti-cpp: un corpo usa gli oggetti dell'interprete
+	int generatori=0;                              // change generatori-in-cpp: un corpo tiene il suo stato fra due riprese
 	if (automatiche) {                             // change traduzione-cpp
 		int e=traduciTutte(sorgente,ns,&tradotto);
 		if (e) return e;                             // niente file C++: il .pcd resta valido
 	}
 	for(int i=0;i<nNative;i++) {
-		if (theNative[i].automatica && thePos[i].misto) misti=1;
+		if (theNative[i].automatica && thePos[i].misto) {misti=1;generatori|=eGeneratore(i);}
 		else contenitori|=conContenitori(&theNative[i]);
 	}
 	snprintf(path,sizeof(path),"%s_native.h",stem);
@@ -5594,7 +5597,7 @@ static int raccordoNativo(const char* sorgente,const char* pcd){
 	fprintf(c,"static const cpl2_function library_functions[]={\n");
 	for(int i=0;i<nNative;i++) fprintf(c,"  {\"%s\",\"%s%s\",n_%s},\n",theNative[i].nome,theNative[i].firma,theNative[i].impronta,theNative[i].automatica && thePos[i].misto?nomeM(i):theNative[i].nome);
 	fprintf(c,"};\nextern \"C\" CPL2_EXPORT const cpl2_library* cpl2_native_library(void){\n"
-	          "  static const cpl2_library l={%d,\"%s\",%d,library_functions};\n  return &l;\n}\n",misti?4:contenitori?3:automatiche?2:1,mod,nNative);
+	          "  static const cpl2_library l={%d,\"%s\",%d,library_functions};\n  return &l;\n}\n",generatori?5:misti?4:contenitori?3:automatiche?2:1,mod,nNative);
 	return errori+(fclose(c)!=0);
 }
 

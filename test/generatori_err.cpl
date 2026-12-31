@@ -37,7 +37,7 @@ end
 --     ^ 'yield' cannot be inside a try
 --   end
 -- end
--- func int e() generator native auto
+-- func int e() generator native ...
 --     ^ a generator cannot be 'native'
 --   yield 1
 -- end

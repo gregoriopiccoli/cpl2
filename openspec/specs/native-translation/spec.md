@@ -270,15 +270,6 @@ dichiarazione.
 - **WHEN** una func `native auto` dichiara `var default int n` e `var default array[int] a`, li riempie in un ciclo e viene chiamata due volte
 - **THEN** le due chiamate danno lo stesso risultato, con la libreria e con `--no-native`
 
-### Requirement: I generatori non si traducono
-
-Il corpo di un generatore SHALL non essere tradotto in C++: `native auto` sulla sua firma SHALL essere un errore di compilazione, e con `native auto` sul modulo o sulla classe SHALL
-restare interpretato. Una func che consuma un generatore SHALL poter essere tradotta.
-
-#### Scenario: module native auto
-- **WHEN** un modulo `native auto` ha un generatore e una func che lo scorre con `for each`
-- **THEN** la libreria contiene solo la func, e il risultato e' quello dell'interprete
-
 ### Requirement: mod fra float in C++
 In una func `native auto` `mod` con un operando `float` SHALL dare lo stesso valore dell'interprete.
 
@@ -322,3 +313,29 @@ Una func, proc o metodo `native auto` che contiene `own`, anche con `when`, SHAL
 #### Scenario: aspettare
 - **WHEN** una proc `native auto` lanciata con `start` esegue `own coda when coda.Len > 0` con la coda vuota, e poi il principale ci aggiunge un elemento
 - **THEN** il thread esegue il corpo dopo l'aggiunta
+
+### Requirement: Generatori tradotti
+Un generatore `native auto`, dalla firma, dal modulo o dalla classe, SHALL essere tradotto in C++ e SHALL consegnare gli stessi elementi, nello stesso momento, del corpo cpl2. Le variabili, i cicli
+aperti e gli oggetti SHALL restare com'erano da uno `yield` al successivo.
+
+#### Scenario: module native auto
+- **WHEN** un modulo `native auto` ha un generatore con `yield` in due `for` annidati e una func che lo scorre con `for each`
+- **THEN** la libreria contiene tutti e due, e l'uscita e' la stessa con la libreria e con `--no-native`
+
+#### Scenario: due generatori della stessa func
+- **WHEN** si chiedono elementi a turno a `scala(1, 10)` e a `scala(100, -1)`
+- **THEN** ognuno continua dal suo punto: `1`, `100`, `11`, `99`
+
+### Requirement: Errori di un generatore tradotto
+Un errore nel corpo tradotto di un generatore SHALL arrivare a chi consuma con la riga del corpo e SHALL finire il generatore. Il tipo di `yield` SHALL essere controllato anche senza `-c`.
+
+#### Scenario: divisione per zero dopo il primo elemento
+- **WHEN** il corpo consegna 7 e poi esegue `yield 10 div (n - n)`
+- **THEN** il secondo `Next()` da' `integer division by zero` alla riga di quello `yield`, e poi `Eof()` e' `true`
+
+### Requirement: Memoria di un generatore tradotto
+Le variabili C++ di un generatore sospeso SHALL essere liberate quando finisce, quando si chiude con `Close` e quando non e' piu' raggiungibile.
+
+#### Scenario: lasciato a meta'
+- **WHEN** un programma crea molti generatori, ne chiede due elementi e li abbandona
+- **THEN** la memoria delle loro variabili viene liberata

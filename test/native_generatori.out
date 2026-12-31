@@ -1,0 +1,42 @@
+5 1.0 false è-x nil 21 32 3 2.0 true è-xx [3,2] 21 32 1 4.0 false è-xxx [3,2] 21 32 [è-x,è-xx,è-xxx] 20 fine è 
+1 100 11 99 21
+[zero,11,12,22,due,altro,zero,11,12,22,sei,altro]
+[][1][][1]
+[2,3,5,7,11,13,17,19,23,29,31,37]
+[AB,AC,BC,AB,CA,CB,AB]
+7
+preso 115
+47
+native_generatori:120: integer division by zero
+true
+native_generatori:135: yield: value 1.5 is not compatible with type int
+true
+1
+native_generatori:141: yield: value -1 is not compatible with type int with(...)
+true
+1.0
+native_generatori:126: Next: the generator is finished
+true
+1
+native_generatori:149: i: used before being assigned
+true
+native_generatori:152: yield: value nil is not compatible with type int!
+true
+160: pre: n > 0
+2
+native_generatori:126: Next: the generator is finished
+true
+1
+native_generatori:173: Next: the generator is running
+true
+[-2,-6,-12,12]12
+1
+native_generatori:126: male: invariant: tot negativo
+true
+[3,3][z,z][b,a][a,1,b,1]
+[4,16][4,5][1,4,9,16]
+[7,0][1,b,2.5,1]
+[1,6,11]
+6
+291000
+6392 1059

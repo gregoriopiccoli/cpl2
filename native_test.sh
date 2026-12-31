@@ -131,8 +131,8 @@ prova() { # prova <nome> <libreria> <atteso senza riserva> <atteso con riserva>
 }
 cp senza.so buona.so
 prova "missing" "" "native library not found: senza.so" "-1"
-prova "version 99" altra.so "native library senza.so: library version 99, this interpreter knows up to 4" \
- "con.pcd: note: native library con.so not used: library version 99, this interpreter knows up to 4
+prova "version 99" altra.so "native library senza.so: library version 99, this interpreter knows up to 5" \
+ "con.pcd: note: native library con.so not used: library version 99, this interpreter knows up to 5
 -1"
 prova "not a cpl2 library" vuota.so "native library senza.so: it is not a cpl2 native library" \
  "con.pcd: note: native library con.so not used: it is not a cpl2 native library
@@ -278,6 +278,14 @@ uguale "objects, native_oggetti" "$(cat native_oggetti.out)" "$("$I" -c native_o
 uguale "objects: interface 4" 1 "$(grep -c '{4,"lista"' lista_native.cpp)"
 (cd v4 && "$C" lista.cpl uso_lista.cpl && for m in lista conti; do $cxx -I. ${m}_native.cpp -o $m.so || exit; done)
 uguale "objects, interface 4" "$(cat uso_lista.out)" "$("$I" -c v4/uso_lista 2>&1)"
+# generatori (change generatori-in-cpp)
+cp "$qui"/test/native_generatori.cpl "$qui"/test/native_generatori.out .
+uguale "generators, --build" "0 7" "$(CPL2_STACK_CHECK=1 "$C" --build native_generatori.cpl 2> e.txt; echo $?) $(grep -c '^module\|{5,"native_generatori"\|"scala","func any\|"pila.con","func any\|"separato","func any\|"firmato","func any\|"lontano","func any\|"tanti","proc' native_generatori_native.cpp)"
+uguale "generators, library" "$(cat native_generatori.out)" "$("$I" -c native_generatori 2>&1)"
+uguale "generators, --no-native" "$(cat native_generatori.out)" "$("$I" -c --no-native native_generatori 2>&1)"
+printf 'module native auto\nfunc int f(any x) generator\n  yield 1\n  yield x\nend\nvar any g := f("a")\n? g.Next()\n? g.Next()\n' > gt.cpl
+uguale "generators, the type of yield without -c" "1 gt:4: yield: value a is not compatible with type int" "$("$C" --build gt.cpl 2> /dev/null; "$I" gt 2>&1 | paste -sd' ')"
+uguale "generators, hand-written C++" "gn.cpl:1:30: a generator cannot be 'native'" "$(printf 'func int f(int! n) generator native\n' > gn.cpl; "$C" gn.cpl 2>&1 | head -1)"
 sed 's/peso \* k + 1/peso * k + 2 - 1/' lista.cpl > x; mv x lista.cpl; "$C" lista.cpl
 uguale "objects, changed method" "lista.pcd: note: native 'nodo.somma': the cpl2 body has changed: the cpl2 body is used" "$("$I" -c uso_lista 2>&1 >/dev/null | head -1)"
 errore() { # errore <sorgente> <messaggio>
@@ -324,6 +332,9 @@ if command -v python3 > /dev/null; then
   gruppo contenitori_casuali cont 14 $semic
   gruppo oggetti_casuali ogg 5 $semio
   wait
+  mkdir -p gener; for i in 0 1 2 3; do CPL2="$I" python3 "$qui/generatori_casuali.py" $((${SEMEG:-1}+i*8)) 8 gener nativo > gener$i.txt 2>&1 & done
+  wait
+  uguale "random programs with generators" "4" "$(cat gener[0-3].txt | grep -c ', 0 wrong')"
   uguale "random programs with unassigned names" "uso_prima_casuali: 12 passed, 0 failed" "$(python3 "$qui/uso_prima_casuali.py" 1 12 "$tmp/usoprima" "$qui/cpl2" - nativo | tail -1)"
   for i in $semi; do uguale "random program $i" ok "$(cat scalari$i.txt)"; done
   for i in $semic; do uguale "random program with containers $i" ok "$(cat cont$i.txt)"; done

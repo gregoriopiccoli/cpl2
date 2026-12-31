@@ -1,0 +1,8 @@
+## Decisions
+- **D1. Una funzione che riparte, senza coroutine.** Il corpo tradotto dichiara gia' tutte le variabili in testa e salta con `goto`. A uno `yield` le mette in una struttura, segna il numero dello `yield` ed esce; alla ripresa le rimette a posto e salta dopo lo `yield`. Il salto e' sempre lecito perche' `yield` non sta mai in un `try` ne' in un `own`. Le coroutine del C++20 avrebbero chiesto un compilatore piu' nuovo e un'allocazione per frame fuori dal nostro controllo.
+- **D2. Variabili locali vere, copiate a ogni `yield`,** e non riferimenti alla struttura: fra due `yield` il compilatore C++ le tiene nei registri. Degli appoggi della pila si salvano solo quelli sotto uno `yield` (i limiti dei `for`).
+- **D3. Gli oggetti restano dov'erano**: nel frame del generatore e nel suo pezzo di pila, che l'interprete rimette a ogni ripresa. Il GC non deve sapere niente di nuovo.
+- **D4. `GENERATOR` sta prima di `NATIVE`.** La chiamata si ferma a `GENERATOR` come sempre; ogni ripresa esegue `NATIVE`, che dopo uno `yield` lascia il pc su se stesso, e alla fine salta all'etichetta in fondo.
+- **D5. `yield` e' il pcode di sempre**, eseguito con `step`: tipo, promozione e messaggi non si riscrivono. Come nelle altre assegnazioni di un corpo tradotto il tipo si controlla anche senza `-c`.
+- **D6. Lo stato e' dell'oggetto generatore**: un puntatore e la funzione che lo libera (`cpl2_call5`). Si libera alla fine, a un errore, con `Close` e quando il GC raccoglie il generatore. Un generatore cominciato non passa a un altro thread, quindi lo stato non si sposta mai.
+- **D7. La chiamata di un generatore passa sempre dall'interprete**: da' un oggetto, non esegue il corpo.

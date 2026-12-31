@@ -33,7 +33,7 @@ struct checkAcceso {
 static bool scritturaControllata(const interp& in,const pcode& p){
   switch (p.getCode()) {
 	case P_VAR_STORE: case P_BLOCK_VAR_STORE: case P_STORE: case P_STORE_LOCAL: case P_STORE_MODULE: case P_STORE_REF_LOCAL:
-	case P_STORE_RESULT: case P_FOREACH_NEXT: case P_COMPR_APPEND: case P_FOR_TO: case P_FOR_DOWNTO: case P_FOR_NEXT:
+	case P_STORE_RESULT: case P_YIELD: case P_FOREACH_NEXT: case P_COMPR_APPEND: case P_FOR_TO: case P_FOR_DOWNTO: case P_FOR_NEXT:
 	  return true;
 	case P_STOREX: {                                     // set_X e' una chiamata
 	  const instanceObj* i=dynamic_cast<const instanceObj*>(in.stack[in.sp-1]);

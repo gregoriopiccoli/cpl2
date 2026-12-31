@@ -154,6 +154,53 @@ variabili della chiamata, dove il GC lo vede. `v_q` è solo una scorciatoia per 
 **Il posto (`z1`).** Ogni punto che usa un membro ricorda dove l'ha trovato l'ultima volta, e la volta dopo non lo cerca
 più per nome.
 
+### Un generatore
+
+Il corpo di un generatore si ferma a ogni `yield` e riparte da lì. La funzione C++ fa lo stesso: a uno `yield` mette via le sue
+variabili, segna a quale `yield` è ed esce; quando le si chiede un altro elemento le riprende e salta al punto giusto. Per
+
+```
+func int conta(int! n) generator
+  var int! i := 0
+  while i < n
+    yield i
+    i := i + 1
+  end
+end
+```
+
+il C++ è (senza i commenti con le righe):
+
+```cpp
+  struct stato { int r=0; int64_t v_i{}; };
+  if (stato* g=m.ripresa<stato>()) {
+    v_i=std::move(g->v_i);
+    switch (g->r) { case 1: goto Y1; }
+  }
+  v_i = INT64_C(0);
+  L0:;
+  s0_b = v_i < v_n;
+  if (!s0_b) {
+  goto L1;
+  }
+  m.metti(v_i,0);
+  m.passo(11);
+  g_r = 1; goto fuori;
+  Y1:;
+  s0_i = cpl2::rt::add(v_i,INT64_C(1),7);
+  v_i = s0_i;
+  goto L0;
+  L1:;
+  return;
+fuori: {
+    stato& g=m.sospendi<stato>();
+    g.r=g_r; g.v_i=std::move(v_i);
+  }
+```
+
+`m.passo` esegue lo `yield`: controlla il tipo dell'elemento e lo consegna. Gli oggetti non si mettono via, perché sono già nelle
+variabili del generatore. Lo stato appartiene al generatore e si libera quando questo finisce, si chiude o non serve più.
+
 ## 5. Errori e contratti
 
 La versione C++ dà gli stessi errori di cpl2 eseguito con `-c`: messaggio, modulo e riga. Con e senza libreria,
@@ -183,10 +230,13 @@ un errore qualunque le lascia prima di proseguire. Una condizione falsa lascia l
 | un milione di chiamate di un metodo che fa un calcolo | 740 ms | 26 ms |
 | visitare 5 milioni di nodi di una lista | 690 ms | 160 ms |
 | aumentare un milione di volte una variabile del modulo | 110 ms | 54 ms |
+| un generatore che cerca i numeri primi fino a 100000 | 255 ms | 4 ms |
+| un generatore che consegna un milione di `int` senza calcoli | 105 ms | 74 ms |
+| un generatore che consegna 600000 stringhe lette da un array | 135 ms | 150 ms |
 | creare un milione di nodi, chiamando dall'esterno un metodo di due righe | 380 ms | 430 ms |
 
 Più lavoro resta al C++, più si guadagna. Entrare in una funzione C++ ha un costo: un corpo di una riga chiamato da
-codice non tradotto può andare più piano, come nell'ultimo caso.
+codice non tradotto può andare più piano, come nell'ultimo caso. Lo stesso vale per un generatore che passa soltanto valori.
 
 Per andare più veloci:
 
@@ -246,7 +296,7 @@ con `g++`.
 
 - gli esempi di `docs/native/` e le fixture `native*` di `test/`;
 - le altre fixture di `test/`, con `module native auto` aggiunto in testa;
-- programmi casuali, generati da `traduci_casuali.py`, `contenitori_casuali.py` e `oggetti_casuali.py`. Python serve solo qui.
+- programmi casuali, generati da `traduci_casuali.py`, `contenitori_casuali.py`, `oggetti_casuali.py` e `generatori_casuali.py`. Python serve solo qui.
 
 ## 11. Dove sta nel codice
 
