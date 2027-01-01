@@ -88,15 +88,16 @@ Una regola violata comincia con `NO`, dice chi la viola e perché la regola c'è
 
 Prima dei contenitori può esserci `import`, per usare quello che è scritto in un altro file (3.5).
 
-**Cinque istruzioni**, che stanno dentro:
+**Sei istruzioni**, che stanno dentro:
 
 | | nel pattern | nel concetto | nell'occorrenza |
 |---|---|---|---|
 | `role` | chi serve, e come si chiama di solito | che cosa tocca a quel ruolo | chi è |
-| `field` | che campi servono | | quali sono, e che concetti portano |
+| `field` | che campi servono | di che parti è fatto | quali sono, e che concetti portano |
 | `operation` | che cosa si può fare, e che cosa modifica | | |
 | `rule` | che cosa il codice deve o non deve fare | lo stesso | |
 | `law` | che cosa vale sui dati | lo stesso | |
+| `term` | | con che altre parole lo si dice | |
 
 **La stessa riga chiede e risponde.** Nel pattern `role BO class {Name}BO` chiede una classe; nell'occorrenza `role BO class ClientBO` risponde. Nel pattern
 `field key` chiede una chiave; nell'occorrenza `field key := codice` la dà. Chi sa leggere un pattern sa già scrivere un'occorrenza.
@@ -222,18 +223,42 @@ rule only Ruolo verbo Ruolo, Ruolo : "motivo"
 | `A knows B` | ogni classe di A conosce quelle di B, cioè le nomina |
 | `A delegates B` | ha un attributo `delegate` per B |
 | `A observes E` | ha una proc `observer` di quell'evento |
-| `A defines X, Y` | definisce i membri X e Y (a destra ci sono nomi, non ruoli); di un evento, `modifies` e `pre` |
+| `A defines X, Y` | definisce i membri X e Y: func, proc, eventi, attributi, enum, stati (a destra ci sono nomi, non ruoli); di un evento, `modifies` e `pre` |
 | `A hides variables` | le variabili del modulo sono tutte `local` |
 | `A covers B` | per ogni classe di B ce n'è una e una sola in A che la implementa |
+| `A modifies B` | il codice di A cambia un oggetto di B: qui sotto |
 | `A follows B by attributo` | le due gerarchie sono parallele: capitolo 8 |
+
+Uno riguarda le tabelle, e lo controlla `schema` su un database vero (9.3): `A references B`, la tabella di A ha una chiave esterna verso quella di B.
 
 - `A not knows B`: nessuna classe di A nomina una di B. Si può scrivere anche `not A knows B`: è la stessa regola. `not` e `only` non si usano con `hides`, `covers` e `follows`.
 - `only A knows B`: nessun altro, fra i moduli letti, nomina B.
+- I nomi dei ruoli li controlla `leggi`, da solo: a sinistra sempre, a destra con i verbi di questa pagina tranne `defines` e `hides`, dove c'è un nome del codice. Un pattern può nominare i suoi ruoli, quelli
+  delle sue basi e quelli del parametro (`kit.Factory`), non quelli che aggiunge chi ne deriva. Con `modifies` vanno bene anche i campi, e `BO.Salva` è un'operazione di un ruolo.
+- Un **verbo che non c'è** si può scrivere, ma la regola è solo un promemoria, e `leggi` lo ricorda con un *forse*: `forse knws e' knows: cosi' la regola e' solo un promemoria`.
 - Il **motivo** esce insieme all'errore. Vale la pena scriverlo sempre: chi viola una regola di solito non sa perché c'è.
 - `knows` guarda se la classe è **nominata**, non se si chiamano i suoi metodi. `Decorator not knows Concrete` lascia chiamare tutti i metodi che servono, attraverso l'interfaccia: vieta di sapere quale classe
   c'è dietro (l'esempio della scrollbar è all'11.2). Una classe che passa da un `any` non si vede.
-- Quando il controllo non può decidere esce `?`, mai `ok`: se il verbo non lo conosce (`rule View not modifies Model` si può scrivere, e resta un promemoria), e se una classe nominata non è nel codice letto
+- Quando il controllo non può decidere esce `?`, mai `ok`: se il verbo non lo conosce, e se una classe nominata non è nel codice letto
   (`? BO not knows controller , UI: non trovo ClientBO`). Che nessuno violi la regola, lì, non vorrebbe dire niente.
+
+**`modifies`** guarda che cosa fa il codice, non chi nomina. Una classe di A modifica un oggetto di B quando:
+
+- scrive un suo attributo (`doc.nome := "x"`, anche con `StoreAttr`) o cambia un suo contenitore (`doc.righe.Append(r)`, `doc.conti["a"] := 1`);
+- chiama un suo metodo che lo fa, anche attraverso altri metodi, una func di modulo, o una classe derivata che ridefinisce il metodo;
+- lo fa su un oggetto di B comunque raggiunto: un attributo, un parametro, `doc.Prima()`, la variabile di un `for each`.
+
+Non conta passare da un altro: la View che chiama `comandi.Aggiungi()` non modifica il Model, lo modifica il Controller. Così `rule View not modifies Model` dice proprio che si passa di lì. Non conta nemmeno cambiare un oggetto appena
+creato, o una copia fatta con `Clone`. L'errore dice dove:
+
+```
+   NO   View not modifies Model: viste.Vista.Scorciatoia (riga 128) chiama Annulla di modello.Progetto -- chiede al Controller, che poi avvisa anche le altre View
+```
+
+- `A modifies B` chiede che ogni classe di A modifichi almeno un oggetto di B. `only A modifies B`: nessun altro, fra i moduli letti, lo fa; i metodi di B stesso sì.
+- Quando un valore passa da un `any`, da una func tenuta in una variabile o da una classe che non si è letta, esce `?` con il punto del programma: dichiarare il tipo della variabile di solito basta.
+- Non si vede un contenitore di B **tenuto da parte** in un attributo di A e cambiato più tardi: lì sembra di A.
+- Solo fra classi. `rule only BO.Salva modifies numero`, che parla di un campo, resta un promemoria.
 
 ## 5. Campi, operazioni, leggi
 
@@ -257,6 +282,7 @@ pattern MasterDetail(Entity)
   role DB.Rows     table {NAME}_RIGHE
   field line
   operation Salva(key) modifies DB.Headers, DB.Rows
+  rule DB.Rows references DB.Headers : "una riga senza testata non e' di nessuno"
 end
 ```
 
@@ -269,6 +295,8 @@ toccare il padre, né ricordarsene.
 oggi si leggono e basta: per eseguirle si scrivono come func `pure` (capitolo 10.4).
 
 ## 6. I concetti
+
+Una spiegazione più lenta, con un esempio solo e le prove sul codice, è nella `Guida concetti.md`.
 
 Un pattern divide il programma in ruoli. Un concetto lo attraversa: "progressivo fiscale" riguarda la tabella, le regole, gli errori e la maschera, e in ogni posto dice una cosa
 diversa. I pattern danno le colonne, i concetti le righe:
@@ -296,7 +324,7 @@ concept "progressivo fiscale" (field numero, field serie, field data) for Master
 end
 ```
 
-Un concetto ha quattro parti:
+Un concetto ha quattro parti, e può avere dei sinonimi (6.3):
 
 | parte | che cosa dice | chi la usa |
 |---|---|---|
@@ -306,12 +334,121 @@ Un concetto ha quattro parti:
 | `role` | che cosa tocca a ciascuno | chi scrive quel pezzo |
 
 - `(field numero, ...)` sono i campi che il concetto vuole; `for` dice a che cosa si applica: un pattern, `field`, `operation`.
-- Il **testo libero** va dalla riga dopo l'intestazione alla prima riga vuota.
+- Il **testo libero** è la definizione: va dalla riga dopo l'intestazione alla prima riga vuota, e non può mancare.
 - **Nessuna casella resta vuota per sbaglio.** Se un concetto non dice niente di un ruolo, il lettore lo segnala. Se è voluto si scrive `not role BO : "nessun controllo in piu'"`.
 - Testo e `law` servono tutti e due: il testo senza `law` non si controlla, la `law` senza testo non si sa se è quella voluta.
 
 **Una law da sola non basta sempre.** Se l'ultimo documento di una serie viene cancellato, i dati che restano sono perfetti: nessuna condizione se ne accorge. Serve una regola sulle
 operazioni: un documento fiscale non si cancella, si annulla.
+
+### 6.1 È un, parte di, fa da
+
+Fra i concetti, e fra un concetto e un campo, ci sono tre relazioni che a parole si confondono:
+
+| relazione | la frase di prova | esempio | come si scrive |
+|---|---|---|---|
+| **è un** | "ogni X è un Y", sempre | un codice fiscale è un dato personale | `concept "codice fiscale"("dato personale")` |
+| **parte di** | "un Y ha un X" | un indirizzo ha un CAP | `field cap "CAP"` dentro `concept "indirizzo"` |
+| **fa da** | "**qui** X fa da Y" | in Pazienti il codice fiscale fa da chiave, in Visite no | `concept "chiave" (field f, ...) for Entity` |
+
+**È un.** Chi deriva eredita le caselle, le `rule` e le `law`, e dice quanti campi vuole solo se cambia. Una casella riscritta sostituisce quella ereditata; `rule` e `law` si sommano.
+I genitori possono essere più d'uno: se danno due caselle diverse per lo stesso ruolo, chi deriva deve decidere.
+
+**Parte di.** Le parti si nominano con il punto, e non ereditano niente dall'intero: un CAP non è un indirizzo.
+
+```arch
+occurrence Clienti of Master
+  field key := codice
+  field sede "indirizzo"                          -- ci sono sede.via, sede.localita, sede.cap...
+  field sede.cap := SEDE_CAP                      -- il nome vero, se non è il solito
+  not field sede.provincia : "la dice la localita'"
+end
+```
+
+Alcuni concetti però valgono anche per le parti: se la casa è un dato personale, lo è anche la via. Lo dice chi definisce il concetto, così chi scrive un'occorrenza non se ne può dimenticare:
+
+```arch
+concept "dato personale" (field f and parts) for field
+```
+
+**Fa da.** Una chiave non è un genere di dato: è una promessa su uno o più campi di *una* tabella. Perciò il concetto è `for Entity`, e `...` vuol dire quanti campi si vuole:
+
+```arch
+occurrence Pazienti of Master
+  field key := id                                 -- la chiave scelta
+  field cf "codice fiscale", "chiave"             -- che cos'è, e che cosa fa qui
+  field nome "chiave"(nascita, luogo_nascita)     -- tre campi insieme
+end
+```
+
+Una relazione che somiglia a "parte di" ma non lo è: Pisa è in provincia di Pisa, che è in Italia. È fra i valori, non fra i campi, quindi è una `law`: "il CAP è di quella località".
+
+### 6.2 Concetti che non stanno insieme
+
+```arch
+rule "dice chi e'" not with "sensibile" in DB : "chi ruba una tabella non deve sapere di chi e' la malattia"
+```
+
+Si scrive nell'architettura, fuori dai concetti, e vale anche per quelli che ne derivano. La controlla `leggi`, tabella per tabella, contando le parti e i campi che arrivano con la chiave del padre (10.5).
+Vede solo i concetti scritti: i campi a cui nessuno ha detto che cosa sono li trova `term` (6.3).
+
+`leggi <architettura> concetti` mostra l'albero:
+
+```
+"chiave"   per Entity
+"dato personale"
+   "dice chi e'"
+      "codice fiscale"   = codfis, cod_fisc, cf, tax code, nel ruolo UI "Codice fiscale"
+   "restringe"   = nascita, data_nascita, sesso
+   "sensibile"   = diagnosi, religione, sindacato
+"indirizzo"   fatto di via, localita, provincia, nazione, cap
+"CAP"   = codice_postale, zip code
+```
+
+### 6.3 Le altre parole: `term`
+
+Lo stesso concetto nei programmi ha molti nomi. Si scrivono con il concetto:
+
+```arch
+concept "codice fiscale"("dice chi e'") for field
+  Quello italiano, di una persona.
+
+  term codfis, cod_fisc, cf                       -- sinonimi
+  term UI "Codice fiscale"                        -- come si chiama in un ruolo
+  term en "tax code"                              -- in un'altra lingua: due lettere
+  not term cf_ditta : "di una ditta: e' un numero, e non dice di chi e'"
+  role BO "controlla l'ultima lettera, e che la nascita sia quella"
+end
+```
+
+Servono a trovare i campi a cui nessuno ha detto che cosa sono. In un'occorrenza un campo si può anche solo nominare, e se sembra un concetto `leggi` lo dice:
+
+```arch
+occurrence DatiSanitari of Master, Weak[Pazienti]
+  field key := id
+  field diagnosi "sensibile"
+  field codfis, note
+end
+```
+
+```
+  riga 183: forse DatiSanitari.codfis e' "codice fiscale", e nessuno l'ha detto
+nessun errore, 1 forse
+```
+
+È un *forse*, non un errore: un nome può ingannare. Si chiude in due modi:
+
+- è vero: `field codfis "codice fiscale"`. Qui scatta subito la regola della privacy;
+- non è vero: `not field cf "codice fiscale" : "codice della farmacia"`, o `not term` nel concetto se vale per tutti.
+
+Come si confrontano i nomi:
+
+- a parole intere: `cod_fisc`, `CodFisc` e `PAZIENTE_COD_FISC` sono trovati, `scf` no. Accenti e maiuscole non contano;
+- il nome del concetto e le altre lingue valgono come sinonimi; il nome in un ruolo no, è solo per chi legge;
+- se corrispondono più concetti conta il termine più lungo;
+- si guardano anche i nomi veri: `sede.cap := COD_FISC` viene segnalato.
+
+Nello stesso file una parola è di un concetto solo.
 
 ## 7. Le occorrenze
 
@@ -415,6 +552,18 @@ classi: chi resta indietro si vede.
 
 ## 9. Gli strumenti
 
+Tutti e tre si possono usare in uno script: prima scrivono tutto, poi **escono con 1** se c'è qualcosa da correggere, e su stderr dicono quanto.
+
+| | esce con 1 | esce con 0 |
+|---|---|---|
+| `leggi` | c'è almeno un errore | nessun errore, anche con dei *forse* |
+| `verifica` | c'è almeno un `NO` | solo `ok` e `?` |
+| `schema` | c'è qualcosa da guardare, un errore nell'architettura, o il database non si legge | tutto a posto, anche con dei *forse* |
+
+Anche un file `.arch` che manca dà 1.
+
+Come si eseguono tutti di seguito, e che cosa fare quando uno non passa, è nella `Guida controlli.md`.
+
 ### 9.1 `leggi`: l'architettura da sola
 
 ```sh
@@ -424,7 +573,7 @@ classi: chi resta indietro si vede.
 Controlla quello che si può controllare senza il codice, e per un'occorrenza mostra che cosa ne segue. Da tre righe:
 
 ```
-5 pattern, 4 concetti, 8 occorrenze
+5 pattern, 10 concetti, 8 occorrenze
 nessun errore
 == Articoli of Master   chiave (codice)
    role BO: class ArticoliBO < EntityBO >
@@ -434,6 +583,12 @@ nessun errore
    operation CambiaChiave 
    operation Cancella 
    operation Salva ( key ) modifies DB
+   "chiave": codice
+   concept "chiave"
+      DB: unique
+      BO: se c'e' gia', dice quale riga
+      controller: due registrazioni insieme: la seconda riceve l'errore, non lo nasconde
+      UI: la si puo' usare per cercare
    concept "transaction"
       DB: un savepoint per ogni livello
       BO: apre, scrive, conferma
@@ -454,6 +609,8 @@ Gli errori hanno il numero di riga, e il nome del file se è uno importato (`des
 |---|---|
 | un pattern che non esiste | `il pattern Mastro non c'e'` |
 | un ruolo che il pattern non ha | `Master non ha il ruolo Bo` |
+| un verbo che nessuno controlla (un *forse*) | `il verbo paints non si controlla: la regola e' solo un promemoria` |
+| una `rule` che nomina un ruolo che non c'è | `rule UI not knows Bo: Bo non e' un ruolo di Entity (DB, BO, controller, UI)` |
 | un ruolo a cui nessuno ha dato un nome | `Contatore: il ruolo One e' vuoto` |
 | due classi dove ne va una | `Viste: il ruolo Component e' uno solo` |
 | un campo chiesto e non dato | `Taglie: manca line` |
@@ -464,6 +621,14 @@ Gli errori hanno il numero di riga, e il nome del file se è uno importato (`des
 | un concetto sulla cosa sbagliata | `"progressivo fiscale" e' per MasterDetail, ma DatiSanitari e' Master, Weak[Pazienti]` |
 | un concetto con i campi sbagliati | `"progressivo fiscale" vuole 3 campi, qui sono 2` |
 | un concetto che non dice niente di un ruolo | `"sensibile" / BO: nessuno ha detto che cosa fare (DatiSanitari)` |
+| un concetto che deriva da uno che non c'è | `"sensibile": il concetto "dato privato" non c'e'` |
+| un concetto che torna su se stesso | `"indirizzo" deriva da se stesso, o e' una parte di se stesso` |
+| due genitori che non dicono la stessa cosa | `"codice fiscale" / DB: lo dicono in due, "dato personale" e "CAP": quale vale?` |
+| una parte che non c'è | `nessun concetto ha la parte sede.civico` |
+| un concetto senza definizione | `"CAP": manca la definizione` |
+| una parola di due concetti | `term cf: lo dice anche "codice fiscale". Quale dei due?` |
+| un `not term` inutile | `not term targa: non somiglia a nessun termine, non serve` |
+| due concetti che non stanno insieme | `DatiSanitari: id ("dice chi e'") con diagnosi ("sensibile") -- chi ruba una tabella...` |
 | la riga vuota dopo il testo di un concetto | `'law' dentro il testo: manca una riga vuota prima?` |
 | un file che non c'è | `import comuni: non trovo docs/progetti/comuni.arch, ne' .../docs/architettura/comuni.arch` |
 | un nome che il file non ha | `design non ha MCV` |
@@ -478,7 +643,13 @@ for f in docs/architettura/design/*.cpl; do ./cpl2-comp "$f"; done
 ./cpl2 -c --jit docs/architettura/verifica docs/architettura/design.arch docs/architettura/design
 ```
 
-Il secondo argomento è la cartella dei `.pcd`: il controllo legge il codice **compilato**, quindi prima si compila. Per ogni occorrenza e ogni regola esce una riga:
+Il secondo argomento è la cartella dei `.pcd`: il controllo legge il codice **compilato**, quindi prima si compila. Se si cambia un sorgente e non lo si ricompila, si giudica il codice di prima.
+
+Per ogni occorrenza del file si controllano le `rule` dei suoi pattern, e quelle dei concetti che usa, compresi i concetti da cui derivano. Per ogni regola esce una riga; se viene da un concetto c'è scritto quale:
+
+```
+   NO   BO not defines Cancella   (da "progressivo fiscale"): fatture.FattureBO definisce Cancella -- si annulla: il numero resta occupato
+```
 
 | | |
 |---|---|
@@ -486,8 +657,59 @@ Il secondo argomento è la cartella dei `.pcd`: il controllo legge il codice **c
 | `NO` | non vale: chi la viola, e il motivo della regola |
 | `?` | il controllo non può decidere: non conosce il verbo, o non trova una delle classi |
 
-Con `tutti` in fondo si leggono tutti i moduli della cartella, anche quelli che l'architettura non nomina. Serve a `only`: chi scavalca una regola di solito non si è dichiarato. In cambio
+Se c'è almeno un `NO` il programma esce con 1, dopo aver scritto tutto, e su stderr dice quanti sono (`verifica:308: 2 regole non valgono`). Altrimenti esce con 0, anche se ci sono dei `?`. In uno script basta quindi
+`verifica ... || echo "da guardare"`.
+
+Un modulo in una sottocartella si nomina con il punto, a partire da quella cartella: `role Model class geo.base.Punto` è la classe `Punto` di `geo/base.cpl`.
+
+Con `tutti` in fondo si leggono tutti i moduli della cartella e delle sottocartelle, anche quelli che l'architettura non nomina. Serve a `only`: chi scavalca una regola di solito non si è dichiarato. In cambio
 segnala anche i programmi di prova, che nominano tutto.
+
+### 9.3 `schema`: le tabelle vere
+
+```sh
+./cpl2 -c --jit docs/architettura/schema_prova prova.db                                     # un database di esempio, vuoto, con qualche sbaglio
+./cpl2 -c --jit docs/architettura/schema docs/architettura/gestionale.arch prova.db
+```
+
+Legge le tabelle, le colonne e le chiavi di un database SQLite, in sola lettura e senza guardare i dati, e le confronta con le occorrenze:
+
+```
+Clienti
+   manca un indice unico su CLIENTI (PARTITA_IVA): e' "chiave"
+Barre
+   la chiave di BARRE e' (ARTICOLO, BARRA), non (articolo, taglia, barra)
+   manca la chiave esterna da BARRE (ARTICOLO, TAGLIA) a TAGLIE (ARTICOLO, TAGLIA): dipende da Taglie
+Fatture
+   in FATTURE, FATTURE_RIGHE manca data
+   manca la chiave esterna da FATTURE_RIGHE (SERIE, NUMERO) a FATTURE (SERIE, NUMERO) -- una riga senza testata non e' di nessuno
+DATISANITARI
+   forse COD_FISC e' "codice fiscale", e nessuno l'ha detto
+   se e' cosi', insieme: COD_FISC (forse: "codice fiscale") con DIAGNOSI ("sensibile") -- chi ruba una tabella non deve sapere di chi e' la malattia
+RICETTE   nessuna occorrenza la descrive
+   forse DIAGNOSI e' "sensibile", e nessuno l'ha detto
+   se e' cosi', insieme: PAZIENTE (da PAZIENTI.CF: "codice fiscale") con DIAGNOSI (forse: "sensibile") -- chi ruba una tabella non deve sapere di chi e' la malattia
+10 tabelle, 1 senza occorrenza. 5 da guardare, 4 forse
+```
+
+- **Una tabella è di un'occorrenza** se è il suo `role DB table ...`. Le altre si guardano lo stesso: sono "senza occorrenza".
+- **I nomi** si confrontano senza badare a maiuscole e trattini bassi. La parte `sede.cap` è la colonna `SEDE_CAP`, se non si dice altro con `:=`.
+- **Le chiavi esterne portano il significato**: `RICETTE.PAZIENTE` non somiglia a niente, ma punta a `PAZIENTI.CF`, quindi è un codice fiscale.
+- **"se e' cosi'"** vuol dire che la regola `not with` è violata solo se il *forse* è vero. Se è tutto dichiarato è un errore, senza forse.
+
+Tre promesse dell'architettura le deve mantenere il database, e si controllano:
+
+| che cosa è scritto | che cosa deve esserci |
+|---|---|
+| `role DB "unique"` in un concetto | un indice unico, o la chiave primaria, sui campi a cui il concetto è applicato |
+| `role DB "unique(serie, numero)"` | lo stesso, solo su quei campi. I nomi sono quelli del concetto, `(field numero, field serie, ...)` |
+| `field key := owner.key, ...` in un pattern con un parametro, come `Weak` | la chiave esterna verso la tabella del padre, colonna per colonna |
+| `rule DB.Rows references DB.Headers` | la chiave esterna fra due tabelle della stessa occorrenza, sui campi della sua chiave |
+
+Le parole `"chiave"` e `Weak` il programma non le conosce: guarda la casella e il campo, quindi vale per qualunque concetto o pattern scritto così. Se è unica una parte dei campi va bene
+lo stesso; un indice su una parte delle righe (`where`) o su un'espressione no.
+
+Non guarda le viste, e non sa se le colonne di un indice unico possono essere vuote: SQLite lascia ripetere i `NULL`.
 
 ## 10. Esempio completo: un gestionale
 
@@ -607,22 +829,30 @@ Scriverla a parole è bastato per capirsi, eseguirla per vedere che cosa mancava
 Pazienti e DatiSanitari sono due `Master`, il secondo debole del primo: chi porta via una tabella sola non deve sapere di chi è una malattia.
 
 ```arch
-concept "identifica" (field f) for field
-  Dice chi e' la persona.
+concept "dato personale" (field f and parts) for field
+  Riguarda una persona precisa. Lo e' anche ogni sua parte: di un indirizzo, la via.
 
-  role DB          "mai nella stessa tabella di un dato sensibile"
+  role DB          "non esce nelle copie di prova"
   not role BO : "nessun controllo in piu'"
   not role controller : "nessun controllo in piu'"
   role UI          "si vede solo con il permesso"
 end
-concept "sensibile" (field f) for field
+concept "dice chi e'"("dato personale") for field
+  Da solo porta a una persona.
+  Non e' una chiave: un numero progressivo trova la riga, ma non dice chi e'.
+end
+concept "restringe"("dato personale") for field
+  Da solo no, ma insieme ad altri porta a poche persone: la nascita, il CAP.
+end
+concept "sensibile"("dato personale") for field
   Un dato sulla salute, sulle idee, sulla vita privata.
 
-  role DB          "mai nella stessa tabella di un dato che identifica"
   role BO          "chi lo legge resta scritto"
   role controller  "un permesso a parte"
   role UI          "si chiede, non arriva da solo"
 end
+rule "dice chi e'" not with "sensibile" in DB : "chi ruba una tabella non deve sapere di chi e' la malattia"
+rule "restringe" not with "sensibile" in DB : "con la nascita e il CAP, di due pazienti su quattro si capisce chi sono"
 ```
 
 Rubata una tabella, di quanti pazienti su quattro si conosce la malattia (chi ruba ha anche un elenco pubblico con nome, codice fiscale, nascita e cap):
@@ -634,7 +864,12 @@ Rubata una tabella, di quanti pazienti su quattro si conosce la malattia (chi ru
 | divise, con un codice senza significato | 0 |
 | come sopra, con nascita e cap fra i dati sensibili | 2 |
 
-Dividere non basta: un debole eredita la chiave del padre, e se la chiave dice chi è la persona se la porta dietro.
+Dividere non basta: un debole eredita la chiave del padre, e se la chiave dice chi è la persona se la porta dietro. `leggi` lo vede.
+Basta scrivere in Pazienti `field key := cf`, senza toccare DatiSanitari:
+
+```
+DatiSanitari: id ("dice chi e'") con diagnosi ("sensibile") -- chi ruba una tabella non deve sapere di chi e' la malattia
+```
 
 ### 10.6 Gli esperimenti
 
@@ -967,6 +1202,7 @@ pattern MVC
   role Notified    class                         -- la View, vista da chi la avvisa
   rule Model not knows View, Controller : "si prova, si salva e si rilegge senza uno schermo"
   rule Controller not knows View
+  rule View not modifies Model : "chiede al Controller, che poi avvisa anche le altre View"
   rule View implements Notified : "una View che nessuno avvisa resta indietro"
   rule Notified defines UpdateView
   rule Controller defines UpdateViews : "un posto solo, dove finisce ogni operazione"
@@ -1386,10 +1622,14 @@ muovono insieme: hanno in comune che cosa si guarda, e non si conoscono.
 
 | | chi | |
 |---|---|---|
-| nomi, ruoli vuoti, campi, chiavi dei deboli, caselle dei concetti | `leggi` | sempre |
-| `rule` con uno degli otto verbi, fra classi, moduli ed eventi | `verifica` | sul codice compilato |
+| nomi (anche dentro le `rule`), ruoli vuoti, campi, chiavi dei deboli, caselle dei concetti | `leggi` | sempre |
+| campi che sembrano un concetto | `leggi` | un "forse", sui campi nominati nelle occorrenze |
+| colonne, chiavi, indici unici e chiavi esterne delle tabelle, colonne che sembrano un concetto | `schema` | su un database SQLite vero |
+| `rule "a" not with "b"` | `leggi` | sui concetti scritti nelle occorrenze; sulle colonne vere, `schema` |
+| `rule` con uno dei nove verbi, fra classi, moduli ed eventi | `verifica` | sul codice compilato |
 | `redef` e `not liskov` non previsti | `verifica` | sul codice compilato |
-| `rule` su tabelle (`only BO knows DB`) o con altri verbi (`modifies`) | nessuno | con `verifica` esce `?` |
+| `rule DB.Rows references DB.Headers` | `schema` | su un database SQLite vero; con `verifica` esce `?` |
+| `rule` sulle altre cose delle tabelle (`only BO knows DB`) o dei campi (`only BO.Salva modifies numero`) | nessuno | con `verifica` esce `?` |
 | `law` | nessuno, da sola | si scrive come func `pure` e si esegue |
 | la coppia giusta di `follows` nel programma che gira | nessuno, da sola | si prova con `AttrType` (12.4) |
 | che gli ascoltatori rispettino il `modifies` di un evento | `cpl2-verify` | dimostrato |
@@ -1414,10 +1654,13 @@ Un `ok` di `verifica` vuol dire che la forma è giusta, non che il codice fa la 
 ## 16. Cosa non c'è ancora
 
 - Controllare `only A knows B` quando B è una tabella: vuol dire guardare le frasi SQL.
-- `modifies` fra ruoli: "la View non modifica il Model" e "solo Salva scrive il numero" si scrivono, ma nessuno le controlla.
+- `modifies` su un campo: "solo Salva scrive il numero" si scrive, ma nessuno lo controlla.
 - Eseguire le `law` senza riscriverle in cpl2.
 - `follows` su un parametro invece che su un attributo.
 - Generare il codice che forma le coppie giuste, invece di scriverlo e provarlo.
 - Un posto nel pattern per i limiti conosciuti, accanto alle regole.
-- I fatti con cui due concetti si parlano (`identifica` e `sensibile` non devono stare nella stessa tabella): oggi sono solo testo.
+- Cercare i sinonimi anche negli attributi delle classi, e in database diversi da SQLite.
+- Le altre caselle: di `role DB` si capisce solo `unique`, il resto è testo.
+- Due concetti collegati senza che uno sia sopra l'altro (codice fiscale e partita IVA).
+- Una regola fra concetti diversa da `not with`, e in un ruolo diverso dalla tabella: quello che segue `in` oggi non si guarda.
 - Il controllo sul codice per programmi non scritti in cpl2.

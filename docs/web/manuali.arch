@@ -1,0 +1,80 @@
+-- Com'e' fatto manuali.cpl, il programma che mostra i documenti nel browser. Si controlla con:
+--   ./cpl2 -c --jit docs/architettura/leggi docs/web/manuali.arch Manuali          che cosa ne segue
+--   ./cpl2 -c --jit docs/architettura/verifica docs/web/manuali.arch docs/web      le regole sul codice compilato
+-- La lingua e' spiegata in docs/Guida architetture.md
+architecture Web
+
+  -- un server che non sa che programma serve: vale per qualunque applicazione sopra http.cpl
+  pattern HttpApplication
+    role Server       module
+    role Contract     class                        -- tutto quello che il server sa dell'applicazione
+    role Message      some class                   -- la domanda e la risposta
+    role Application  one class
+    operation Rispondi "insieme"
+    rule Application implements Contract
+    rule Contract defines Rispondi
+    rule Contract knows Message
+    rule Server not knows Application : "la stessa http.cpl serve programmi diversi"
+    rule Contract not knows Application
+    rule Message not knows Contract, Application : "sono dati: si costruiscono in una prova, senza rete"
+  end
+
+  -- i file di una cartella: un albero a sinistra, quello scelto a destra
+  pattern DocumentSite(HttpApplication)
+    role Page         class                        -- l'HTML come albero di nodi
+    operation Albero "solo la cartella"
+    operation Documento "solo la cartella" "markdeep"
+    rule Application defines Pagina, Albero, Documento
+    rule Application knows Page : "i nomi dei file li protegge Testo(): uno che si chiama <b> resta un nome"
+    rule Page not knows Message, Contract, Application : "una pagina si prova senza un server"
+    rule Server not knows Page : "risponde con un testo, di qualunque tipo"
+    rule Message not knows Page
+    rule Contract not knows Page
+  end
+
+  concept "insieme" for operation
+    Ogni richiesta ha il suo thread, e nessuna aspetta le altre.
+    Un browser apre anche connessioni su cui non chiede niente: servite una alla volta, fermerebbero tutto.
+
+    law uguale(p, r) p.Rispondi(r) = old.p.Rispondi(r)
+    role Server       "un thread per connessione, al massimo 16; dopo 5 secondi di silenzio chiude"
+    role Contract     "Rispondi puo' essere chiamata da piu' thread insieme"
+    role Message      "di un thread solo: nascono e finiscono con la richiesta"
+    role Application  "non cambia dopo la costruzione: il server la tiene const. I file si rileggono ogni volta"
+    role Page         "si costruisce da capo a ogni richiesta"
+  end
+
+  concept "solo la cartella" for operation
+    Dal browser si arriva ai file della cartella scelta, e a nient'altro.
+    Chi scrive un indirizzo a mano non deve ottenere piu' di chi sceglie nell'albero.
+
+    law dentro(f) servito(f) implies f in cartella and not nascosto(f) and not collegamento(f)
+    law stessi(f) f in Albero() implies servito(f)
+    role Server       "ascolta solo su 127.0.0.1"
+    not role Contract : "non sa che ci sono dei file"
+    role Message      "il percorso arriva com'e' scritto, ancora codificato"
+    role Application  "siMostra decide quali file, per l'albero e per gli indirizzi; trova rifiuta .. , nomi nascosti e collegamenti simbolici"
+    role Page         "quello che non si serve non compare"
+  end
+
+  concept "markdeep" for operation
+    Un .md arriva come pagina HTML: la prima riga carica Markdeep, che trasforma il resto nel browser.
+    Il documento sul disco non cambia mai: le differenze fra Markdeep e GitHub si sistemano mentre parte.
+
+    law intatto(f) f = old.f
+    role Server       "manda text/html; gli altri file sono text/plain"
+    not role Contract : "non sa che cosa c'e' nella risposta"
+    role Message      "il corpo e' la riga di Markdeep e poi il testo"
+    role Application  "perMarkdeep: protegge < e &, separa i blocchi di codice, traduce collegamenti e titoli. Senza markdeep.min.js accanto lo prende dal sito"
+    role Page         "non c'entra con il documento, che sta in un iframe: i suoi stili non si mescolano con quelli dell'albero"
+  end
+end
+
+-- nel browser ci sono anche manuali.css e manuali.js: segnano nell'albero il documento che si vede, e senza di loro l'albero funziona lo stesso
+occurrence Manuali of DocumentSite
+  role Server module http
+  role Contract class http.Programma
+  role Message class http.Richiesta, class http.Risposta
+  role Application class manuali.Manuali
+  role Page class html.Nodo
+end

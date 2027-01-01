@@ -1,0 +1,18 @@
+import pazienti
+class Visita
+  var int! numero
+  var pazienti.CodiceFiscale! cf
+  proc Init(int! numero, pazienti.CodiceFiscale! cf)
+    this.numero := numero
+    this.cf := cf
+  end
+end
+class Visite
+  var int! ultimo := 0 local
+  var array[Visita]! righe := []
+  proc Aggiungi(pazienti.CodiceFiscale! cf)       -- lo stesso codice fiscale quante volte si vuole
+    post ultimo = old.ultimo + 1 : "i numeri non saltano"
+    ultimo := ultimo + 1
+    righe.Append(Visita(ultimo, cf))
+  end
+end

@@ -1,0 +1,20 @@
+-- crea un database per provare schema.cpl con gestionale.arch: le tabelle vuote, e qualche sbaglio messo apposta
+import sqlite, param, file
+if param.Args().Len = 0
+  ? "uso: schema_prova <database da creare>"
+elseif file.Exist(param.Args()[0])
+  ? param.Args()[0], " c'e' gia': non lo tocco"
+else
+  var sqlite.Connection! db := sqlite.DB(param.Args()[0]).Connect()
+  db.Exec("create table CLIENTI (CODICE text primary key, PARTITA_IVA text, SEDE_VIA text, SEDE_LOCALITA text, SEDE_PROVINCIA text, SEDE_CAP text, SEDE_NAZIONE text)")      -- PARTITA_IVA non e' unica
+  db.Exec("create table ARTICOLI (CODICE text primary key, DESCRIZIONE text)")
+  db.Exec("create table TAGLIE (ARTICOLO text references ARTICOLI, TAGLIA text, primary key (ARTICOLO, TAGLIA))")
+  db.Exec("create table BARRE (ARTICOLO text, TAGLIA text, BARRA text, primary key (ARTICOLO, BARRA))")                      -- la taglia non e' nella chiave, e non c'e' references TAGLIE
+  db.Exec("create table LISTINI (CODICE text, ARTICOLO text references ARTICOLI, PREZZO real, primary key (CODICE, ARTICOLO))")
+  db.Exec("create table FATTURE (SERIE text, NUMERO int, CLIENTE text references CLIENTI, primary key (SERIE, NUMERO))")     -- manca la data
+  db.Exec("create table FATTURE_RIGHE (SERIE text, NUMERO int, RIGA int, ARTICOLO text, primary key (SERIE, NUMERO, RIGA))")      -- non punta a FATTURE
+  db.Exec("create table PAZIENTI (ID int primary key, NOME text, CF text unique, NASCITA text, LUOGO_NASCITA text, CASA_VIA text, CASA_LOCALITA text, CASA_CAP text, CASA_NAZIONE text, unique (NOME, NASCITA, LUOGO_NASCITA))")
+  db.Exec("create table DATISANITARI (ID int primary key references PAZIENTI, DIAGNOSI text, COD_FISC text, CF_DITTA text)")    -- il codice fiscale e' tornato
+  db.Exec("create table RICETTE (NUMERO int primary key, PAZIENTE text references PAZIENTI(CF), DIAGNOSI text)")                -- nessuno la descrive
+  db.Close()
+end

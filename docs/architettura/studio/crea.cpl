@@ -1,0 +1,6 @@
+-- un database per provare schema: mancano il CAP e l'indice unico su CF, e in VISITE il codice fiscale si chiama in un altro modo
+import sqlite, param
+var sqlite.Connection! db := sqlite.DB(param.Args()[0]).Connect()
+db.Exec("create table PAZIENTI (ID int primary key, CF text, CASA_VIA text, CASA_LOCALITA text)")
+db.Exec("create table VISITE (NUMERO int primary key, CODFIS text)")
+db.Close()

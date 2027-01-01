@@ -1,0 +1,10 @@
+-- sbagliata apposta: dopo 99 ricomincia, e le prove non se ne accorgono
+func int! Successivo(int! ultimo) pure
+  pre 0 <= ultimo and ultimo < 1000000
+  post result = ultimo + 1 : "i numeri non saltano"
+  result := iif(ultimo = 99, 1, ultimo + 1)
+end
+law Successivo.cresce(int! n) Successivo(n) > n
+test Successivo for each [0, 1, 7, 250]
+test Successivo(41) = 42
+? Successivo(7)

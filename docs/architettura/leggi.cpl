@@ -1,19 +1,27 @@
 -- mostra un'architettura e che cosa ne segue per un'occorrenza. Vedi LEGGIMI.md
 import lettore, param
 if param.Args().Len = 0
-  ? "uso: leggi <architettura> [occorrenza]"
+  ? "uso: leggi <architettura> [occorrenza | concetti]"
 else
   lettore.tuttoQuanto(param.Args()[0])
   ? lettore.quanti("pattern"), " pattern, ", lettore.quanti("concept"), " concetti, ", lettore.quanti("occurrence"), " occorrenze"
   for each any f in lettore.letti with f.nome <> ""
     ? "da ", f.nome, ": ", lettore.quanti("pattern", f.nome), " pattern, ", lettore.quanti("concept", f.nome), " concetti, ", lettore.quanti("occurrence", f.nome), " occorrenze"
   end
-  ? iif(lettore.errori = 0, "nessun errore", Str(lettore.errori) + " da guardare")
+  ? iif(lettore.errori = 0, "nessun errore", Str(lettore.errori) + " da guardare"), iif(lettore.avvisi = 0, "", ", " + Str(lettore.avvisi) + " forse")
+  if param.Args().Len > 1 and param.Args()[1] = "concetti"
+    for each any c in lettore.tutti with c.genere = "concept" and c.basi.Len = 0
+      lettore.tassonomia(c.nome, "")
+    end
+  end
   for each any o in lettore.tutti with o.genere = "occurrence" and param.Args().Len > 1 and o.nome = param.Args()[1]
     lettore.mostra(o)
     if lettore.schede[o.nome].operazioni.Has("Cancella")
       ? "   cancellare:"
       lettore.albero(o.nome, "Cancella", "      ")
     end
+  end
+  if lettore.errori > 0                       -- un errore non preso e' l'unico modo di uscire con 1
+    raise(Str(lettore.errori) + " da guardare")
   end
 end

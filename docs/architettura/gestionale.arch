@@ -5,7 +5,7 @@ architecture Gestionale
     role BO          class {Name}BO <EntityBO>
     role controller  class {Name}Servlet
     role UI          class {Name}UI
-    field key
+    field key "chiave"
     operation Salva, Cancella, CambiaChiave "transaction"
     rule only BO knows DB : "nessuno scavalca i controlli"
     rule BO not knows controller, UI : "le regole non sanno come si presentano"
@@ -26,6 +26,7 @@ architecture Gestionale
     role DB.Rows     table {NAME}_RIGHE
     field line
     operation Salva(key) modifies DB.Headers, DB.Rows
+    rule DB.Rows references DB.Headers : "una riga senza testata non e' di nessuno"
   end
 
   -- la forza: un altro pattern, che si aggiunge a uno qualunque dei tre
@@ -63,28 +64,88 @@ architecture Gestionale
     role UI          "sola lettura: assegnato alla registrazione"
   end
 
-  concept "identifica" (field f) for field
-    Dice chi e' la persona.
+  -- "fa da": una promessa su uno o piu' campi, in una tabella. Lo stesso campo altrove puo' non essere una chiave
+  concept "chiave" (field f, ...) for Entity
+    Questi campi, insieme, trovano una riga sola.
+    Una tabella puo' averne piu' d'una: key e' quella scelta, con cui la indicano le altre.
 
-    role DB          "mai nella stessa tabella di un dato sensibile"
+    law unica(a, b) a <> b implies a.f <> b.f
+    role DB          "unique"
+    role BO          "se c'e' gia', dice quale riga"
+    role controller  "due registrazioni insieme: la seconda riceve l'errore, non lo nasconde"
+    role UI          "la si puo' usare per cercare"
+  end
+
+  -- "e' un": quello che vale per un dato personale vale per tutti quelli che ne derivano
+  concept "dato personale" (field f and parts) for field
+    Riguarda una persona precisa. Lo e' anche ogni sua parte: di un indirizzo, la via.
+
+    role DB          "non esce nelle copie di prova"
     not role BO : "nessun controllo in piu'"
     not role controller : "nessun controllo in piu'"
     role UI          "si vede solo con il permesso"
   end
+  concept "dice chi e'"("dato personale") for field
+    Da solo porta a una persona.
+    Non e' una chiave: un numero progressivo trova la riga, ma non dice chi e'.
+  end
+  concept "codice fiscale"("dice chi e'") for field
+    Quello italiano, di una persona.
 
-  concept "sensibile" (field f) for field
+    term codfis, cod_fisc, cf
+    term UI "Codice fiscale"
+    term en "tax code"
+    not term cf_ditta : "di una ditta: e' un numero, e non dice di chi e'"
+    role BO          "controlla l'ultima lettera, e che la nascita sia quella"
+  end
+  concept "restringe"("dato personale") for field
+    Da solo no, ma insieme ad altri porta a poche persone: la nascita, il CAP.
+
+    term nascita, data_nascita, sesso
+    not term luogo_nascita : "una citta': e' di molte persone"
+  end
+  concept "sensibile"("dato personale") for field
     Un dato sulla salute, sulle idee, sulla vita privata.
 
-    role DB          "mai nella stessa tabella di un dato che identifica"
+    term diagnosi, religione, sindacato
     role BO          "chi lo legge resta scritto"
     role controller  "un permesso a parte"
     role UI          "si chiede, non arriva da solo"
+  end
+  rule "dice chi e'" not with "sensibile" in DB : "chi ruba una tabella non deve sapere di chi e' la malattia"
+  rule "restringe" not with "sensibile" in DB : "con la nascita e il CAP, di due pazienti su quattro si capisce chi sono"
+
+  -- "parte di": un indirizzo ha un CAP. Le parti non sono indirizzi, e non ne ereditano niente
+  concept "indirizzo" (field f) for field
+    Dove si trova, o si raggiunge, qualcuno.
+
+    field via, localita, provincia, nazione
+    field cap "CAP"
+    law completo(i) i.via <> "" and i.localita <> "" and i.nazione <> ""
+    role DB          "una colonna per parte"
+    role BO          "completo, o niente"
+    not role controller : "nessun controllo in piu'"
+    role UI          "le parti vicine, nell'ordine del paese"
+  end
+  concept "CAP" (field f) for field
+    Il codice postale. In Italia cinque cifre, altrove anche lettere.
+
+    term codice_postale
+    term en "zip code"
+    law giusto(i) i.cap in cap_di(i.localita)
+    role DB          "testo: comincia anche per zero"
+    role BO          "e' di quella localita'"
+    not role controller : "nessun controllo in piu'"
+    role UI          "scelta la localita', lo propone"
   end
 end
 
 occurrence Clienti of Master
   role BO class ClientBO
   field key := codice
+  field partita_iva "chiave"
+  field sede "indirizzo"
+  field sede.cap := SEDE_CAP
 end
 occurrence Articoli of Master
   field key := codice
@@ -108,7 +169,13 @@ occurrence Fatture of MasterDetail
 end
 occurrence Pazienti of Master
   field key := id
-  field nome "identifica"
+  field nome "dice chi e'"
+  field cf "codice fiscale", "chiave"
+  field nascita "restringe"
+  field casa "indirizzo", "dato personale"
+  field casa.cap "restringe"
+  not field casa.provincia : "la dice la localita'"
+  field nome "chiave"(nascita, luogo_nascita)
 end
 occurrence DatiSanitari of Master, Weak[Pazienti]
   field key := id

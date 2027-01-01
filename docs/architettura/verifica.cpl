@@ -1,7 +1,7 @@
 -- controlla le rule di un'architettura sul codice compilato. Vedi LEGGIMI.md
 --   ./cpl2 -c docs/architettura/verifica <architettura> <cartella dei .pcd> [tutti]
--- con tutti legge ogni modulo della cartella, anche quelli che l'architettura non nomina: serve a "only"
-import lettore, fatti, param, os
+-- con tutti legge ogni modulo della cartella e delle sottocartelle, anche quelli che l'architettura non nomina: serve a "only"
+import lettore, fatti, modifiche, param
 -- "class vista.Bordo, class vista.Maiuscolo" -> i nomi
 func array[str]! chi(any scheda, str! ruolo)
   var str! s := scheda.ruoli.Get(ruolo, "")
@@ -69,12 +69,15 @@ func array[str]! segue(any o, any s, str! ruolo, str! guida, str! per)
   result := male
 end
 -- un redef, o una classe not liskov, che nessuna follows prevede
+var int! violate := 0                         -- quanti NO
 proc nonPrevisti()
   for each str! k in fatti.noti.Keys()
     for each str! a in fatti.noti[k].ristretti with not fatti.ha(previsti, k + "." + a)
+      violate := violate + 1
       ? "   NO   redef ", k, ".", a, ": nessuna follows lo prevede"
     end
     if fatti.noti[k].aperta and not (exists str! x in previsti : x.Left(fatti.max0(x.RAt("."))) = k)
+      violate := violate + 1
       ? "   NO   not liskov ", k, ": non segue nessuno"
     end
   end
@@ -115,12 +118,75 @@ func array[str]! quali(any o, any s, str! ruolo)
   var any x := scheda(o, s, ruolo)
   result := iif(x = nil, [], chi(x, iif(x = s, ruolo, ruolo.Substr(ruolo.At(".") + 1))))
 end
-const array[str]! VERBI := ["implements", "delegates", "knows", "defines", "observes", "hides", "covers", "follows"]
+const array[str]! VERBI := ["implements", "delegates", "knows", "defines", "observes", "hides", "covers", "follows", "modifies"]
 const dict[str]! DICE := {"implements": " implementa ", "delegates": " delega a ", "knows": " conosce ", "defines": " definisce ", "observes": " osserva "}
-proc regola(any o, any s, any r)
+-- A modifies B: lo dice modifiche.cpl, che qualche volta non sa decidere
+proc regolaModifica(array[str]! a, array[str]! b, str! prima, str! testo, str! motivo)
+  var array[str]! male := []
+  var array[str]! forse := []
+  var array[str]! manca := [x for each str! x in b with not fatti.noti.Has(x)]
+  for each str! x in a with not fatti.noti.Has(x)
+    manca.Append(x)
+  end
+  var array[str]! chi := a
+  if prima = "only"                           -- tutti gli altri che si sono letti, tranne i B stessi
+    chi := [y for each str! y in fatti.noti.Keys() with (modifiche.Conosciuta(y) or fatti.righe.Has(y)) and not (exists str! z in a : fatti.Deriva(y, z)) and not (exists str! z in b : modifiche.Sotto(y, z))]
+  end
+  for each str! y in chi with fatti.noti.Has(y)
+    var any e := modifiche.Modifica(y, b)
+    if prima = ""
+      if e[0] = 0
+        male.Append(y + " non modifica " + lettore.unito(b, ", "))
+      elseif e[0] = 2
+        forse.Append(e[1][0])
+      end
+    else
+      for each str! x in e[1]
+        if not fatti.ha(male, x) and not fatti.ha(forse, x)          -- due classi con la stessa base
+          (iif(e[0] = 1, male, forse)).Append(x)
+        end
+      end
+    end
+  end
+  if male.Len > 0
+    violate := violate + 1
+    ? "   NO   ", testo, ": ", lettore.unito(primi(male), ", "), motivo
+  elseif manca.Len > 0
+    ? "   ?    ", testo, ": non trovo ", lettore.unito(manca, ", ")
+  elseif forse.Len > 0
+    ? "   ?    ", testo, ": non si capisce se ", lettore.unito(primi(forse), ", ")
+  else
+    ? "   ok   ", testo
+  end
+end
+func array[str]! primi(array[str]! a)
+  result := [x for each str! x, int! i in a while i < 3]
+  if a.Len > 3
+    result.Append("e altri " + Str(a.Len - 3))
+  end
+end
+-- le rule di un'occorrenza: dei suoi pattern, e dei concetti che usa con quelli da cui derivano. |riga, concetto|
+func array[any]! regoleDi(any s)
+  result := []
+  for each str! p in s.pattern
+    for each any r in lettore.nodi[p].righe with r.parola = "rule"
+      result.Append(|r, ""|)
+    end
+  end
+  var array[str]! presi := []
+  for each str! c in s.concetti with lettore.nodi.Has(c)
+    for each str! g in lettore.genere(c) with not fatti.ha(presi, g)
+      presi.Append(g)
+      for each any r in lettore.nodi[g].righe with r.parola = "rule"
+        result.Append(|r, g|)
+      end
+    end
+  end
+end
+proc regola(any o, any s, any r, str! concetto)
   var array[str]! t := [x for each str! x in r.t while x <> ":"]
   var str! motivo := iif(r.t.Len > t.Len, " -- " + r.t[r.t.Len - 1].Substr(1), "")
-  var str! testo := lettore.unito(t, " ")
+  var str! testo := iif(r.nega, "not ", "") + lettore.unito(t, " ") + iif(concetto = "", "", "   (da " + lettore.detto(concetto) + ")")
   var str! prima := iif(t[0] = "not" or t[0] = "only", t[0], "")
   if prima <> ""
     t := lettore.coda(t, 1)
@@ -151,7 +217,9 @@ proc regola(any o, any s, any r)
     for each str! x in b with not nomi and not fatti.noti.Has(x)
       manca.Append(x)
     end
-    if t[1] = "follows"
+    if t[1] = "modifies" and sa
+      regolaModifica(a, b, prima, testo, motivo)
+    elseif t[1] = "follows"
       male := segue(o, s, t[0], t[2], t[4])
     elseif t[1] = "covers"
       for each str! x in b
@@ -179,9 +247,12 @@ proc regola(any o, any s, any r)
       end
     end
   end
-  if male.Len = 0 and manca.Len > 0
+  if sa and t[1] = "modifies"
+    -- gia' detto
+  elseif male.Len = 0 and manca.Len > 0
     ? "   ?    ", testo, ": non trovo ", lettore.unito(manca, ", ")
   else
+    violate := violate + iif(sa and male.Len > 0, 1, 0)
     ? "   ", iif(sa, iif(male.Len = 0, "ok   ", "NO   "), "?    "), testo, iif(male.Len = 0, "", ": " + lettore.unito(male, ", ") + motivo)
   end
 end
@@ -193,15 +264,16 @@ proc leggiCodice(any o)
     var any s := lettore.schede[o.nome]
     for each str! k in s.ruoli.Keys()
       for each str! x in chi(s, k)
-        fatti.Leggi(iif(x.At(".") < 0, x, x.Left(fatti.max0(x.At(".")))))
+        fatti.LeggiDi(x)
       end
     end
     for each str! x in [o.famiglia, lettore.padre(o)] with lettore.schede.Has(x)
       leggiCodice(lettore.nodi[x])
     end
     if not lettore.mia(o)                     -- le sue regole non si controllano, ma i redef che prevedono si'
-      for each str! p in s.pattern
-        for each any r in lettore.nodi[p].righe with r.parola = "rule" and r.t.Len > 4 and r.t[1] = "follows"
+      for each any x in regoleDi(s) with x[0].t.Len > 4
+        var any r := x[0]
+        if r.t[1] = "follows" and scheda(o, s, r.t[0]) <> nil
           for each str! v in quali(o, s, r.t[0])
             previsti.Append(v + "." + r.t[4])
           end
@@ -222,18 +294,17 @@ else
     leggiCodice(o)
   end
   if param.Args().Len > 2
-    for each str! x in os.Dir(fatti.cartella + "/*.pcd", dirs := false)
-      fatti.Leggi(x.Left(x.Len - 4))
-    end
+    fatti.LeggiTutti()
   end
   for each any o in lettore.tutti with lettore.mia(o)
     ? o.nome, " of ", lettore.unito(o.basi, ", ")
     var any s := lettore.schede[o.nome]
-    for each str! p in s.pattern
-      for each any r in lettore.nodi[p].righe with r.parola = "rule"
-        regola(o, s, r)
-      end
+    for each any x in regoleDi(s)
+      regola(o, s, x[0], x[1])
     end
   end
   nonPrevisti()
+  if violate > 0                              -- un errore non preso e' l'unico modo di uscire con 1
+    raise(iif(violate = 1, "una regola non vale", Str(violate) + " regole non valgono"))
+  end
 end

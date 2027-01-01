@@ -2,7 +2,7 @@
 import file, os, param
 
 const str! VIRG := Chr(34)
-const array[str]! PAROLE := ["role", "field", "operation", "rule", "law"]
+const array[str]! PAROLE := ["role", "field", "operation", "rule", "law", "term"]
 class Riga
   var int! n := 0
   var bool! nega := false             -- not role UI : "motivo"
@@ -19,6 +19,9 @@ class Nodo
   var str! famiglia := ""             -- occurrence Casi(ConItem) of ...: da quale occorrenza deriva
   var str! perChi := ""               -- concept ... for X
   var int! parametri := 0
+  var array[str]! nomi := []          -- concept ... (field numero, field serie): numero, serie
+  var bool! tanti := false            -- concept ... (field f, ...): quanti se ne vuole
+  var bool! parti := false            -- concept ... (field f and parts): vale anche per le parti di f
   var str! tipoPar := ""              -- pattern [Entity owner] Weak
   var str! nomePar := ""
   var int! testo := 0                 -- righe di testo libero
@@ -37,9 +40,16 @@ var array[any]! letti := []           -- i file letti, prima quello chiesto
 var dict[any]! nodi := {}
 var array[Nodo]! tutti := []
 var int! errori := 0
+var int! avvisi := 0                  -- quello che forse e' sbagliato: i campi che sembrano un concetto
 var dict[any]! detti := {}
 
 var bool! muto := false                -- le occorrenze importate si controllano leggendo il loro file
+proc avviso(any f, int! n, str! m)
+  if not muto
+    ? "  ", iif(f.nome = "", "", f.nome + ", "), "riga ", n, ": ", m
+    avvisi := avvisi + 1
+  end
+end
 proc errore(any f, int! n, str! m)
   var str! e := "  " + iif(f.nome = "", "", f.nome + ", ") + "riga " + Str(n) + ": " + m
   if not muto and not detti.Has(e)
@@ -236,7 +246,7 @@ end
 -- finita la lettura: al posto dei nomi scritti, quelli pieni
 proc risolvi(Nodo! x)
   var any f := x.file
-  if x.genere = "pattern" or x.genere = "occurrence"
+  if x.genere <> "architecture"
     for each str! b, int! i in x.basi
       var int! q := b.At("[")
       x.basi[i] := iif(q < 0, nomeDi(f, x.n, b), "")
@@ -261,9 +271,15 @@ proc risolvi(Nodo! x)
     end
     r.t := t
   end
+  for each Riga! r in x.righe with conChi(r)                   -- rule "a" not with "b"
+    r.t := [iif(i = 0 or i = dove(r.t, "with") + 1, nomeDi(f, r.n, y), y) for each str! y, int! i in r.t]
+  end
+end
+func bool! conChi(Riga! r)
+  result := r.parola = "rule" and dove(r.t, "with") > 0 and dove(r.t, "with") < r.t.Len - 1 and r.t[0].Left(1) = VIRG
 end
 
--- lettura: quattro contenitori, cinque istruzioni dentro
+-- lettura: quattro contenitori, sei istruzioni dentro
 proc apri(any f, array[str]! t, int! n, array[Nodo]! pila)
   var Nodo! x := Nodo()
   x.file := f
@@ -283,9 +299,22 @@ proc apri(any f, array[str]! t, int! n, array[Nodo]! pila)
         x.basi := elenco([y for each str! y in coda(r, 1) with y <> "(" and y <> ")"])
       end
     case "concept"
+      -- concept "a"("da cui deriva", ...) (field f, field g) for field
       x.nome := r[0]
-      x.parametri := ([y for each str! y in r with y = "field"]).Len - iif(r[r.Len - 1] = "field", 1, 0)
       x.perChi := iif(dove(r, "for") < 0, "", r[r.Len - 1])
+      var array[str]! resto := [y for each str! y, int! i in r with i > 0 while y <> "for"]
+      while dove(resto, "(") >= 0 and dove(resto, ")") > 0
+        var array[str]! dentro := [y for each str! y, int! i in resto with i > dove(resto, "(") while y <> ")"]
+        resto := coda(resto, dove(resto, ")") + 1)
+        if dentro.Len > 0 and dentro[0].Left(1) = VIRG
+          x.basi := elenco(dentro)
+        else
+          x.nomi := [y for each str! y, int! i in dentro with i > 0 and dentro[iif(i = 0, 0, i - 1)] = "field"]
+          x.parametri := x.nomi.Len
+          x.tanti := dove(dentro, "...") >= 0
+          x.parti := dove(dentro, "parts") >= 0
+        end
+      end
     case "occurrence"
       x.nome := r[0]
       if r.Len > 3 and r[1] = "(" and r[3] = ")"
@@ -332,7 +361,7 @@ proc leggi(any io)
       else
         pila.Remove(pila.Len - 1)
       end
-    elseif testo
+    elseif testo and not (pila[pila.Len - 1].testo = 0 and dove(PAROLE, t[0]) >= 0)      -- senza definizione: lo si dice alla fine
       pila[pila.Len - 1].testo := pila[pila.Len - 1].testo + 1
       if exists str! p in PAROLE : p = t[0]
         errore(io, n, "'" + t[0] + "' dentro il testo: manca una riga vuota prima?")
@@ -351,6 +380,7 @@ proc leggi(any io)
       testo := t[0] = "concept"
       cominciato := true
     else
+      testo := false
       var Riga! r := Riga()
       r.n := n
       r.nega := t[0] = "not"
@@ -361,6 +391,10 @@ proc leggi(any io)
       r.t := coda(t, 1)
       if not (exists str! p in PAROLE : p = r.parola) or pila.Len = 0
         errore(io, n, "non capisco: " + s.Trim())
+      elseif r.parola = "term" and pila[pila.Len - 1].genere <> "concept"
+        errore(io, n, "term va dentro un concetto")
+      elseif r.parola = "term" and r.t.Len = 0
+        errore(io, n, "term: quale parola?")
       else
         pila[pila.Len - 1].righe.Append(r)
       end
@@ -408,6 +442,164 @@ end
 func int! max(int! a, int! b) pure local
   result := iif(a > b, a, b)
 end
+-- "e' un": un concetto e quelli da cui deriva, dal piu' generale
+proc generi(str! c, array[str]! fatti)
+  if nodi.Has(c)
+    for each str! b in nodi[c].basi with nodi.Has(b)
+      generi(b, fatti)
+    end
+    if dove(fatti, c) < 0
+      fatti.Append(c)
+    end
+  end
+end
+func array[str]! genere(str! c)
+  result := []
+  generi(c, result)
+end
+func bool! eUn(str! c, str! d)
+  result := dove(genere(c), d) >= 0
+end
+-- che cosa tocca a un ruolo: lo dice il concetto, se no quello da cui deriva. Le coppie |riga, chi lo dice|; due se non sono d'accordo
+func array[any]! casella(str! c, str! ruolo)
+  result := [|r, c| for each any r in nodi[c].righe with r.parola = "role" and r.t[0] = ruolo]
+  if result.Len = 0
+    for each str! b in nodi[c].basi with nodi.Has(b)
+      for each any x in casella(b, ruolo) with not (exists any y in result : y[1] = x[1])
+        result.Append(x)
+      end
+    end
+  end
+end
+-- quanti campi vuole, e per che cosa e': se non lo dice, come quello da cui deriva
+func any chiLoDice(str! c, str! che)
+  result := nil
+  for each str! g in genere(c)
+    if iif(che = "campi", nodi[g].parametri > 0, nodi[g].perChi <> "")
+      result := nodi[g]
+    end
+  end
+end
+func str! perChi(str! c)
+  var any n := chiLoDice(c, "per")
+  result := iif(n = nil, "", n.perChi)
+end
+-- field via, localita "concetto": i nomi
+func array[str]! nomiDi(any r)
+  result := elenco([y for each str! y in r.t while y.Left(1) <> VIRG])
+end
+-- "parte di": i field scritti in un concetto, e in quelli da cui deriva
+func array[any]! partiDi(str! c)
+  result := []
+  for each str! g in genere(c)
+    for each Riga! r in nodi[g].righe with r.parola = "field" and not r.nega
+      result.Append(r)
+    end
+  end
+end
+-- i nomi si confrontano a parole: cod_fisc, CodFisc e "cod. fisc" sono lo stesso, e paziente_cf contiene cf
+func array[str]! parole(str! s) pure
+  result := []
+  var str! p := ""
+  var str! prima := ""
+  for int i := 0 to s.Len - 1
+    var str! c := s.Substr(i, 1)
+    var str! m := c.Lower()
+    var int! a := "àáèéìíòóùú".At(m)
+    m := iif(a < 0, m, "aaeeiioouu".Substr(iif(a < 0, 0, a), 1))
+    var str! tipo := iif(m >= "0" and m <= "9", "9", iif(m >= "a" and m <= "z" or m > "~", iif(c <> c.Lower(), "A", "a"), ""))
+    if p <> "" and (tipo = "" or tipo <> prima and not (prima = "A" and tipo = "a"))
+      result.Append(p)
+      p := ""
+    end
+    p := p + iif(tipo = "", "", m)
+    prima := tipo
+  end
+  if p <> ""
+    result.Append(p)
+  end
+end
+func str! insieme(str! s) pure
+  result := unito(parole(s), "")
+end
+func bool! contiene(str! nome, str! termine) pure
+  var array[str]! p := parole(nome)
+  var str! cerco := insieme(termine)
+  result := cerco <> "" and (exists int i := 0 to p.Len - 1 : exists int j := i to p.Len - 1 : unito([x for each str! x, int! k in p with k >= i while k <= j], "") = cerco)
+end
+-- term UI "Codice fiscale": come si chiama in un ruolo; term en "tax code": in un'altra lingua, due lettere
+func bool! conPosto(any r)
+  result := r.t.Len > 1 and r.t[0].Left(1) <> VIRG and r.t[1].Left(1) = VIRG
+end
+func bool! lingua(str! x) pure
+  result := x.Len = 2 and x = x.Lower()
+end
+func array[str]! scritti(any r)
+  var array[str]! p := [y for each str! y, int! i in r.t with i > 0 or not conPosto(r) while y <> ":"]
+  result := [iif(x.Left(1) = VIRG, x.Substr(1), x) for each str! x in elenco(p)]
+end
+-- le parole con cui lo si puo' trovare scritto: il suo nome, i sinonimi, le altre lingue. Il nome in un ruolo no: e' per chi legge
+func array[str]! termini(str! c)
+  result := [nodi[c].corto.Substr(1)]
+  for each Riga! r in nodi[c].righe with r.parola = "term" and not r.nega and (not conPosto(r) or lingua(r.t[0]))
+    for each str! x in scritti(r)
+      aggiungi(result, x)
+    end
+  end
+end
+func array[str]! nonTermini(str! c)
+  result := []
+  for each Riga! r in nodi[c].righe with r.parola = "term" and r.nega
+    for each str! x in scritti(r)
+      aggiungi(result, x)
+    end
+  end
+end
+proc controllaTermini(any c)
+  if c.testo = 0
+    errore(c.file, c.n, detto(c.nome) + ": manca la definizione")
+  end
+  for each Riga! r in c.righe with r.parola = "term"
+    if conPosto(r) and not lingua(r.t[0]) and not (exists Nodo! p in tutti : p.genere = "pattern" and (exists Riga! q in p.righe : q.parola = "role" and q.t[0] = r.t[0]))
+      errore(c.file, r.n, "term " + r.t[0] + ": non e' un ruolo, ne' una lingua (due lettere: en)")
+    end
+    for each str! x in scritti(r)
+      if r.nega and not (exists str! y in termini(c.nome) : contiene(x, y))
+        errore(c.file, r.n, "not term " + x + ": non somiglia a nessun termine, non serve")
+      elseif not r.nega and (not conPosto(r) or lingua(r.t[0]))
+        -- nello stesso file una parola e' di un concetto solo
+        for each Nodo! d in tutti with d.genere = "concept" and d <> c and d.file = c.file and (exists str! y, int! i in termini(d.nome) : insieme(y) = insieme(x) and (i = 0 or d.n < c.n))
+          errore(c.file, r.n, "term " + x + ": lo dice anche " + detto(d.nome) + ". Quale dei due?")
+        end
+      end
+    end
+  end
+end
+proc controllaConcetto(any c)
+  controllaTermini(c)
+  for each str! b in c.basi
+    if not nodi.Has(b)
+      errore(c.file, c.n, detto(c.nome) + ": il concetto " + detto(b) + " non c'e'")
+    elseif c.corto.Left(1) <> nodi[b].corto.Left(1)
+      errore(c.file, c.n, detto(c.nome) + ": " + b + " non e' un concetto")
+    end
+  end
+end
+-- un concetto che deriva da se stesso, o che e' una parte di se stesso, non finirebbe mai
+func bool! inCerchio(str! da, str! c, array[str]! visti)
+  result := false
+  if dove(visti, c) < 0 and nodi.Has(c)
+    visti.Append(c)
+    var array[str]! vicini := [b for each str! b in nodi[c].basi]
+    for each Riga! r in nodi[c].righe with r.parola = "field"
+      for each str! x in r.t with x.Left(1) = VIRG
+        vicini.Append(x)
+      end
+    end
+    result := exists str! v in vicini : (v = da or inCerchio(da, v, visti))
+  end
+end
+
 -- quello che si sa di un'occorrenza, messi insieme i suoi pattern e quello che ha scritto lei
 class Scheda
   var array[str]! pattern := []
@@ -416,6 +608,10 @@ class Scheda
   var dict[str]! operazioni := {}
   var array[str]! concetti := []
   var array[str]! regole := []
+  var dict[any]! sono := {}           -- campo -> i concetti che dicono che cos'e'
+  var dict[str]! parti := {}          -- sede.cap -> il nome vero
+  var array[any]! gruppi := []        -- "fa da": |concetto, campi|
+  var dict[any]! nonE := {}           -- not field cf "codice fiscale": campo -> i concetti che non e'
   func array[str]! Campo(str! c)
     result := elenco(token(campi.Get(c, "")))
   end
@@ -434,25 +630,109 @@ class Scheda
 end
 var dict[any]! schede := {}
 
+proc aggiungi(array[str]! a, str! x)
+  if dove(a, x) < 0
+    a.Append(x)
+  end
+end
+-- il campo e' quel concetto: con le sue parti, e con quello che il concetto vuole anche per loro
+proc sono(Scheda! s, str! campo, str! c)
+  if not s.sono.Has(campo)
+    s.sono[campo] := []
+  end
+  aggiungi(s.sono[campo], c)
+  aggiungi(s.concetti, c)
+  for each any r in partiDi(c)
+    for each str! nome in nomiDi(r)
+      var str! p := campo + "." + nome
+      if not s.parti.Has(p)
+        s.parti[p] := ""
+      end
+      for each str! x in r.t with x.Left(1) = VIRG and nodi.Has(x)
+        sono(s, p, x)
+      end
+    end
+  end
+  -- vale anche per le parti, comunque siano arrivate: quelle che ha gia', e quelle che avra'
+  for each str! d in s.sono[campo]
+    for each str! g in genere(d) with nodi[g].parti
+      for each str! p in s.parti.Keys() with p.Left(campo.Len + 1) = campo + "." and dove(s.sono.Get(p, []), g) < 0
+        sono(s, p, g)
+      end
+    end
+  end
+end
+proc nega(Scheda! s, Nodo! o, Riga! r)
+  for each str! c in r.t with c.Left(1) = VIRG while c <> ":"
+    if not nodi.Has(c)
+      errore(o.file, r.n, "il concetto " + detto(c) + " non c'e'")
+    else
+      if not s.nonE.Has(r.t[0])
+        s.nonE[r.t[0]] := []
+      end
+      aggiungi(s.nonE[r.t[0]], c)
+    end
+  end
+end
+-- not field x "concetto": non lo e'. Diverso da not field sede.provincia : "motivo", che toglie la parte
+func bool! negaConcetto(Riga! r)
+  result := r.nega and r.t.Len > 1 and r.t[1].Left(1) = VIRG
+end
 proc usaConcetti(Nodo! o, any f, Scheda! s, Riga! r)
   for each str! c, int! i in r.t with c.Left(1) = VIRG
     if not nodi.Has(c)
       errore(f, r.n, "il concetto " + c + VIRG + " non c'e'")
     else
-      var array[str]! dopo := coda(r.t, i + 1)
+      var str! per := perChi(c)
+      if per <> r.parola and dove(s.pattern, per) < 0
+        errore(f, r.n, c + VIRG + " e' per " + per + ", ma " + o.nome + " e' " + unito(o.basi, ", "))
+      end
       if r.parola = "field"
-        var int! dati := 1 + iif(dopo.Len > 0 and unito(dopo, " ").Left(1) = "(", elenco([x for each str! x in dopo with x <> "(" and x <> ")"]).Len, 0)
-        if nodi[c].parametri <> dati
-          errore(f, r.n, c + VIRG + " vuole " + Str(nodi[c].parametri) + " campi, qui sono " + Str(dati))
+        var array[str]! dopo := coda(r.t, i + 1)
+        var array[str]! altri := []
+        if dopo.Len > 0 and unito(dopo, " ").Left(1) = "("
+          altri := elenco([x for each str! x, int! k in dopo with k > 0 while x <> ")"])
+        end
+        var any n := chiLoDice(c, "campi")
+        var int! vuole := iif(n = nil, 1, n.parametri)
+        if iif(n = nil, false, n.tanti) and 1 + altri.Len >= vuole
+          -- quanti se ne vuole
+        elseif vuole <> 1 + altri.Len
+          errore(f, r.n, c + VIRG + " vuole " + Str(vuole) + " campi, qui sono " + Str(1 + altri.Len))
+        end
+        if per = "field"
+          sono(s, r.t[0], c)
+        else
+          var array[str]! campi := [r.t[0]]
+          for each str! x in altri
+            campi.Append(x)
+          end
+          s.gruppi.Append(|c, campi|)
         end
       end
-      if nodi[c].perChi <> r.parola and dove(s.pattern, nodi[c].perChi) < 0
-        errore(f, r.n, c + VIRG + " e' per " + nodi[c].perChi + ", ma " + o.nome + " e' " + unito(o.basi, ", "))
-      end
-      if dove(s.concetti, c) < 0
-        s.concetti.Append(c)
+      aggiungi(s.concetti, c)
+    end
+  end
+end
+-- sede.cap := SEDE_CAP, not field sede.provincia, field sede.cap "concetto"
+proc leggiParte(Nodo! o, Scheda! s, Riga! r)
+  var str! p := r.t[0]
+  if not s.parti.Has(p)
+    errore(o.file, r.n, "nessun concetto ha la parte " + p)
+  elseif negaConcetto(r)
+    nega(s, o, r)
+  elseif r.nega
+    for each str! x in s.parti.Keys() with x = p or x.Left(p.Len + 1) = p + "."
+      s.parti.Remove(x)
+      if s.sono.Has(x)
+        s.sono.Remove(x)
       end
     end
+  else
+    if dove(r.t, ":=") = 1 and r.t.Len > 2
+      s.parti[p] := r.t[2]
+    end
+    usaConcetti(o, o.file, s, r)
   end
 end
 proc raccogli(Nodo! o)
@@ -482,13 +762,15 @@ proc raccogli(Nodo! o)
           s.ruoli[r.t[0]] := metti(metti(unito(coda(r.t, 1), " "), "{NAME}", o.corto.Upper()), "{Name}", o.corto) + iif(qui, "     (scritto qui)", "")
         case "field"
           var int! a := dove(r.t, ":=")
-          if a > 0 and r.t[a + 1].Left(5) <> "owner"
+          if r.t[0].At(".") > 0
+            -- una parte: dopo, quando si sa di che cosa e' fatto l'intero
+          elseif a > 0 and r.t[a + 1].Left(5) <> "owner"
             if qui and not s.campi.Has(r.t[0])
               errore(x.file, r.n, "nessun pattern chiede " + r.t[0])
             end
             s.campi[r.t[0]] := unito(coda(r.t, a + 1), " ")
           elseif a < 0 and not qui
-            for each str! c in elenco(r.t) with not s.campi.Has(c)
+            for each str! c in nomiDi(r) with not s.campi.Has(c)
               s.campi[c] := ""
             end
           end
@@ -502,10 +784,19 @@ proc raccogli(Nodo! o)
         case "rule"
           s.regole.Append(iif(r.nega, "not ", "") + unito(r.t, " "))
       end
-      if r.parola = "field" or r.parola = "operation"
+      if qui and r.parola = "field" and r.nega and r.t[0].At(".") < 0
+        if negaConcetto(r)
+          nega(s, o, r)
+        else
+          errore(x.file, r.n, "not field " + r.t[0] + ": che cosa non e'?")
+        end
+      elseif r.parola = "operation" or r.parola = "field" and r.t[0].At(".") < 0
         usaConcetti(o, x.file, s, r)
       end
     end
+  end
+  for each Riga! r in o.righe with r.parola = "field" and r.t[0].At(".") > 0
+    leggiParte(o, s, r)
   end
   -- "class", "some class", niente: il pattern non sa il nome, lo deve dare l'occorrenza
   for each str! k in s.ruoli.Keys() with (exists str! x in ["", "class", "module", "event", "some class", "some module", "some event", "one class"] : x = s.ruoli[k]) or s.ruoli[k].At(" for each ") > 0
@@ -521,12 +812,240 @@ proc raccogli(Nodo! o)
     errore(o.file, o.n, o.nome + ": manca " + c)
   end
   for each str! c in s.concetti
-    for each Riga! r in nodi[c].righe with r.parola = "rule"
-      s.regole.Append(iif(r.nega, "not ", "") + unito(r.t, " "))
+    for each str! g in genere(c)
+      for each Riga! r in nodi[g].righe with r.parola = "rule"
+        aggiungi(s.regole, iif(r.nega, "not ", "") + unito(r.t, " "))
+      end
     end
     for each str! ruolo in s.ruoli.Keys() with ruolo.At(".") < 0
-      if not (exists Riga! r in nodi[c].righe : r.parola = "role" and r.t[0] = ruolo)
+      var array[any]! chi := casella(c, ruolo)
+      if chi.Len = 0
         errore(nodi[c].file, nodi[c].n, c + VIRG + " / " + ruolo + ": nessuno ha detto che cosa fare (" + o.nome + ")")
+      elseif chi.Len > 1
+        errore(nodi[c].file, nodi[c].n, c + VIRG + " / " + ruolo + ": lo dicono in due, " + unito([detto(x[1]) for each any x in chi], " e ") + ": quale vale?")
+      end
+    end
+  end
+end
+-- che cos'e' un campo, contando quello che arriva con la chiave del padre: il primo campo della mia e' il primo della sua
+func array[str]! cheCose(str! nome, str! campo, int! giri := 0)
+  result := []
+  if schede.Has(nome) and giri < 20
+    for each str! c in schede[nome].sono.Get(campo, [])
+      aggiungi(result, c)
+    end
+    var str! p := padre(nodi[nome])
+    if p <> "" and schede.Has(p)
+      for each str! x, int! i in miaChiave(nome) with x = campo and i < schede[p].Chiave().Len
+        for each str! c in cheCose(p, schede[p].Chiave()[i], giri + 1)
+          aggiungi(result, c)
+        end
+      end
+    end
+  end
+end
+func array[str]! miaChiave(str! nome)
+  result := iif(schede[nome].campi.Has("group"), schede[nome].Campo("group"), schede[nome].Chiave())
+end
+-- rule "a" not with "b" in DB : "motivo", scritta nell'architettura: nella stessa tabella non ci sono un a e un b
+proc controllaInsieme(Nodo! o)
+  var array[str]! campi := schede[o.nome].sono.Keys()
+  for each str! x in miaChiave(o.nome)
+    aggiungi(campi, x)
+  end
+  for each Nodo! a in tutti with a.genere = "architecture"
+    for each Riga! r in a.righe with conChi(r) and dove(r.t, "not") = 1
+      var str! uno := r.t[0]
+      var str! altro := r.t[dove(r.t, "with") + 1]
+      for each str! k in [uno, altro] with not nodi.Has(k)
+        errore(a.file, r.n, "il concetto " + detto(k) + " non c'e'")
+      end
+      var array[str]! primi := [x for each str! x in campi with (exists str! c in cheCose(o.nome, x) : eUn(c, uno))]
+      var array[str]! secondi := [x for each str! x in campi with (exists str! c in cheCose(o.nome, x) : eUn(c, altro))]
+      if primi.Len > 0 and secondi.Len > 0
+        errore(o.file, o.n, o.nome + ": " + unito(primi, ", ") + " (" + detto(uno) + ") con " + unito(secondi, ", ") + " (" + detto(altro) + ")" + iif(r.t[r.t.Len - 1].Left(1) = VIRG, " -- " + r.t[r.t.Len - 1].Substr(1), ""))
+      end
+    end
+  end
+end
+-- i campi nominati da un'occorrenza: |come si dice qui, il nome vero, la riga|
+func array[any]! nominati(Nodo! o)
+  var Scheda! s := schede[o.nome]
+  result := []
+  for each Riga! r in o.righe with r.parola = "field" and not r.nega
+    var int! a := dove(r.t, ":=")
+    var array[str]! nomi := iif(a > 0, elenco([y for each str! y in coda(r.t, a + 1) while y.Left(1) <> VIRG]), nomiDi(r))
+    for each str! x in nomi with r.t[0].At(".") < 0 and not s.campi.Has(x)
+      result.Append(|x, x, r.n|)
+    end
+    if r.t[0].At(".") > 0 and a > 0
+      result.Append(|r.t[0], nomi[0], r.n|)
+    end
+    for each str! x, int! i in r.t with i > 1 and r.t[i - 1] = "(" and dove(r.t, "(") = i - 1 and a < 0
+      for each str! y in elenco([z for each str! z, int! k in r.t with k >= i while z <> ")"])
+        result.Append(|y, y, r.n|)
+      end
+    end
+  end
+end
+-- i concetti a cui somiglia un nome. Conta il termine piu' lungo: partita_iva non e' un'iva
+func array[str]! somiglia(str! nome)
+  result := []
+  var int! lungo := 0
+  for each Nodo! c in tutti with c.genere = "concept" and perChi(c.nome) = "field" and not (exists str! y in nonTermini(c.nome) : contiene(nome, y))
+    for each str! y in termini(c.nome) with insieme(y).Len >= lungo and contiene(nome, y)
+      if insieme(y).Len > lungo
+        result := []
+        lungo := insieme(y).Len
+      end
+      aggiungi(result, c.nome)
+    end
+  end
+end
+-- quelli a cui un campo somiglia, se nessuno ha detto che lo e', o che non lo e'
+func array[str]! forse(str! nome, array[str]! e, array[str]! no)
+  result := somiglia(nome)
+  if exists str! c in result : ((exists str! d in e : eUn(d, c)) or dove(no, c) >= 0)
+    result := []
+  end
+end
+proc controllaNomi(Nodo! o)
+  var dict[any]! visti := {}
+  for each any x in nominati(o) with not visti.Has(x[0])
+    visti[x[0]] := true
+    var array[str]! chi := forse(x[1], cheCose(o.nome, x[0]), schede[o.nome].nonE.Get(x[0], []))
+    if chi.Len > 0
+      avviso(o.file, x[2], "forse " + o.nome + "." + x[0] + iif(x[0] = x[1], "", " (" + x[1] + ")") + " e' " + unito([detto(c) for each str! c in chi], " o ") + ", e nessuno l'ha detto")
+    end
+  end
+end
+-- i nomi che una rule puo' usare: i ruoli, e per modifies anche le operazioni e i campi
+class Nomi
+  var str! di := ""                   -- di chi sono: "Entity"
+  var array[str]! ruoli := []
+  var array[str]! operazioni := []
+  var array[str]! campi := []
+  var array[str]! visti := []
+end
+proc nomiPattern(Nomi! a, str! p, str! davanti)
+  if nodi.Has(p) and dove(a.visti, davanti + p) < 0
+    a.visti.Append(davanti + p)
+    var any x := nodi[p]
+    for each str! b in x.basi
+      nomiPattern(a, b, davanti)
+    end
+    if x.nomePar <> "" and davanti = ""                          -- pattern [Entity owner] Weak: owner.BO
+      nomiPattern(a, x.tipoPar, x.nomePar + ".")
+    end
+    for each Riga! r in x.righe with r.t.Len > 0
+      switch r.parola
+        case "role"
+          aggiungi(a.ruoli, davanti + r.t[0])
+        case "operation"
+          for each str! y in elenco([z for each str! z in r.t while z <> "(" and z <> "modifies" and z <> "observer" and z.Left(1) <> VIRG])
+            aggiungi(a.operazioni, y)
+          end
+        case "field"
+          for each str! y in elenco([z for each str! z in r.t while z <> ":=" and z.Left(1) <> VIRG])
+            aggiungi(a.campi, y)
+          end
+      end
+    end
+  end
+end
+func Nomi! nomiPer(Nodo! x)
+  result := Nomi()
+  var array[str]! da := []
+  if x.genere = "pattern"
+    da := [x.nome]
+  elseif x.genere = "occurrence"
+    da := [b.Left(iif(b.At("[") < 0, b.Len, b.At("["))) for each str! b in x.basi]
+  elseif x.genere = "concept" and nodi.Has(perChi(x.nome))
+    da := [perChi(x.nome)]
+  end
+  result.di := unito(da, ", ")
+  if da.Len = 0                                                  -- un concetto per field o operation: va bene un ruolo di chiunque
+    result.di := "nessun pattern"
+    da := [p.nome for each Nodo! p in tutti with p.genere = "pattern"]
+  end
+  for each str! p in da
+    nomiPattern(result, p, "")
+  end
+  if x.genere = "concept"
+    for each str! g in genere(x.nome)
+      for each str! y in nodi[g].nomi
+        aggiungi(result.campi, y)
+      end
+    end
+    for each any r in partiDi(x.nome)
+      for each str! y in nomiDi(r)
+        aggiungi(result.campi, y)
+      end
+    end
+  end
+end
+-- i verbi che qualcuno controlla (verifica, schema)
+const array[str]! VERBI_NOTI := ["implements", "delegates", "knows", "defines", "observes", "hides", "covers", "follows", "references", "modifies"]
+-- quante lettere da cambiare, togliere o aggiungere per andare da a a b
+func int! distanza(str! a, str! b) pure
+  var array[int]! prima := []
+  for int k := 0 to b.Len
+    prima.Append(k)
+  end
+  for int i := 1 to a.Len
+    var array[int]! ora := [i]
+    for int j := 1 to b.Len
+      ora.Append(Min(ora[j - 1] + 1, prima[j] + 1, prima[j - 1] + iif(a.Substr(i - 1, 1) = b.Substr(j - 1, 1), 0, 1)))
+    end
+    prima := ora
+  end
+  result := prima[b.Len]
+end
+-- la regola com'e' scritta, senza il motivo
+func str! scritta(Riga! r)
+  result := unito([detto(x) for each str! x in r.t while x <> ":"], " ")
+end
+proc controllaVerbo(Nodo! x, Riga! r, str! verbo)
+  if verbo = ""
+    avviso(x.file, r.n, "rule " + scritta(r) + ": manca il verbo")
+  elseif dove(VERBI_NOTI, verbo) < 0
+    var array[str]! vicini := [v for each str! v in VERBI_NOTI with distanza(verbo.Lower(), v) <= 2]
+    avviso(x.file, r.n, iif(vicini.Len > 0, "forse " + verbo + " e' " + unito(vicini, " o ") + ": cosi' la regola", "il verbo " + verbo + " non si controlla: la regola") + " e' solo un promemoria")
+  end
+end
+-- i nomi dentro le rule: un ruolo scritto male non si vedrebbe, perche' la regola parlerebbe di nessuno
+proc controllaRegole(Nodo! x)
+  var Nomi! a := nomiPer(x)
+  muto := x.file.nome <> ""                                      -- i verbi strani di un file importato si guardano leggendo lui
+  for each Riga! r in x.righe with conChi(r)
+    if dove(r.t, "not") <> 1 or dove(r.t, "with") <> 2
+      avviso(x.file, r.n, "rule " + scritta(r) + ": fra due concetti si controlla solo not with")
+    end
+  end
+  muto := false
+  for each Riga! r in x.righe with r.parola = "rule" and not conChi(r)
+    var array[str]! t := [y for each str! y in r.t while y <> ":"]
+    var str! testo := unito(t, " ")
+    if t.Len > 0 and (t[0] = "only" or t[0] = "not")
+      t := coda(t, 1)
+    end
+    t := [y for each str! y, int! i in t with i <> 1 or y <> "not"]
+    var str! verbo := iif(t.Len > 1, t[iif(t.Len > 1, 1, 0)], "")
+    var array[str]! nomi := iif(t.Len > 0, [t[0]], [])
+    muto := x.file.nome <> ""
+    controllaVerbo(x, r, verbo)
+    muto := false
+    -- con defines e hides a destra c'e' un nome del codice; con un verbo che non si conosce, non si sa
+    if dove(["implements", "delegates", "knows", "observes", "covers", "references", "follows", "modifies"], verbo) >= 0
+      for each str! y in elenco([z for each str! z, int! i in t with i > 1 while z <> "by"])
+        nomi.Append(y)
+      end
+    end
+    for each str! y, int! i in nomi with a.ruoli.Len > 0 and dove(a.ruoli, y) < 0 and not (i > 0 and verbo = "modifies" and dove(a.campi, y) >= 0)
+      var int! punto := y.RAt(".")
+      var bool! opera := punto > 0 and dove(a.operazioni, y.Substr(iif(punto < 0, 0, punto) + 1)) >= 0 and dove(a.ruoli, y.Left(iif(punto < 0, 0, punto))) >= 0
+      if not opera                                               -- BO.Salva: un'operazione di un ruolo
+        errore(x.file, r.n, "rule " + testo + ": " + y + " non e' un ruolo" + iif(punto > 0 and dove(a.ruoli, y.Left(iif(punto < 0, 0, punto))) >= 0, ", ne' un'operazione,", "") + iif(i > 0 and verbo = "modifies", ", ne' un campo,", "") + " di " + a.di + " (" + unito(a.ruoli, ", ") + ")")
       end
     end
   end
@@ -550,6 +1069,26 @@ end
 func int! quanti(str! genere, str! da := "")
   result := ([x for each Nodo! x in tutti with x.genere = genere and x.file.nome = da]).Len
 end
+func array[str]! ruoliDi(str! c)
+  result := []
+  var array[str]! chi := [c]
+  for each str! g in genere(c)
+    chi.Append(g)
+  end
+  for each str! g in chi
+    for each Riga! r in nodi[g].righe with r.parola = "role"
+      aggiungi(result, r.t[0])
+    end
+  end
+end
+-- le altre parole di un concetto, per chi legge
+func str! altreParole(str! c)
+  var array[str]! a := [x for each str! x, int! i in termini(c) with i > 0]
+  for each Riga! r in nodi[c].righe with r.parola = "term" and not r.nega and conPosto(r) and not lingua(r.t[0])
+    a.Append("nel ruolo " + r.t[0] + " " + detto(r.t[1]))
+  end
+  result := unito(a, ", ")
+end
 proc mostra(Nodo! o)
   var Scheda! s := schede[o.nome]
   ? "== ", o.nome, " of ", unito(o.basi, ", "), "   chiave (", unito(s.Chiave(), ", "), ")"
@@ -559,15 +1098,39 @@ proc mostra(Nodo! o)
   for each str! k in s.operazioni.Keys()
     ? "   operation ", k, " ", s.operazioni[k]
   end
+  for each str! k in s.sono.Keys()
+    ? "   field ", k, iif(s.parti.Get(k, "") = "", "", " := " + s.parti[k]), ": ", unito([detto(c) for each str! c in s.sono[k]], ", ")
+  end
+  for each str! k in s.parti.Keys() with not s.sono.Has(k)
+    ? "   field ", k, iif(s.parti[k] = "", "", " := " + s.parti[k])
+  end
+  for each any g in s.gruppi
+    ? "   ", detto(g[0]), ": ", unito(iif(g[1].Len = 1 and g[1][0] = "key", s.Chiave(), g[1]), ", ")
+  end
   for each str! c in s.concetti
-    ? "   concept ", c, VIRG
-    for each Riga! r in nodi[c].righe with r.parola = "role"
-      ? "      ", iif(r.nega, "not ", ""), r.t[0], ": ", unito([x for each str! x in coda(r.t, 1) with x <> ":"], " ").Substr(1)
+    ? "   concept ", c, VIRG, iif(nodi[c].basi.Len = 0, "", "   e' un " + unito([detto(b) for each str! b in nodi[c].basi], ", "))
+    for each str! ruolo in ruoliDi(c)
+      for each any x in casella(c, ruolo)
+        ? "      ", iif(x[0].nega, "not ", ""), ruolo, ": ", unito([y for each str! y in coda(x[0].t, 1) with y <> ":"], " ").Substr(1), iif(x[1] = c, "", "     (da " + detto(x[1]) + ")")
+      end
     end
   end
   ? "   ", s.regole.Len, " regole"
 end
 
+-- l'albero dei concetti, con le parti di ognuno
+proc tassonomia(str! c, str! rientro)
+  var array[str]! p := []
+  for each any r in nodi[c].righe with r.parola = "field"
+    for each str! x in nomiDi(r)
+      p.Append(x)
+    end
+  end
+  ? rientro, detto(c), iif(p.Len = 0, "", "   fatto di " + unito(p, ", ")), iif(perChi(c) = "field" or perChi(c) = "operation", "", "   per " + perChi(c)), iif(altreParole(c) = "", "", "   = " + altreParole(c))
+  for each Nodo! x in tutti with x.genere = "concept" and dove(x.basi, c) >= 0
+    tassonomia(x.nome, rientro + "   ")
+  end
+end
 -- un'occorrenza scritta nel file chiesto, e non in uno importato
 func bool! mia(any o)
   result := o.genere = "occurrence" and o.file.nome = ""
@@ -580,6 +1143,19 @@ proc tuttoQuanto(str! nome)
   for each Nodo! x in tutti
     risolvi(x)
   end
+  for each Nodo! x in tutti with x.genere = "concept"
+    controllaConcetto(x)
+  end
+  for each Nodo! x in tutti with (x.genere = "concept" or x.genere = "pattern") and inCerchio(x.nome, x.nome, [])
+    errore(x.file, x.n, detto(x.nome) + " deriva da se stesso" + iif(x.genere = "concept", ", o e' una parte di se stesso", ""))
+    x.basi := []
+    if x.genere = "concept"
+      x.righe := [r for each Riga! r in x.righe with r.parola <> "field"]
+    end
+  end
+  for each Nodo! x in tutti
+    controllaRegole(x)
+  end
   for each Nodo! o in tutti with o.genere = "occurrence"
     muto := not mia(o)
     raccogli(o)
@@ -587,6 +1163,8 @@ proc tuttoQuanto(str! nome)
   for each Nodo! o in tutti with o.genere = "occurrence"
     muto := not mia(o)
     controllaPadre(o)
+    controllaInsieme(o)
+    controllaNomi(o)
   end
   muto := false
 end

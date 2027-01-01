@@ -1,0 +1,44 @@
+-- i concetti di studio.arch portati nel codice
+class DatoPersonale
+  var str! valore
+  proc Init(str! valore)
+    this.valore := valore
+  end
+  func str! Mostra(bool! permesso) pure
+    post permesso or result = "***" : "si mostra solo con il permesso"
+    result := iif(permesso, valore, "***")
+  end
+end
+class CodiceFiscale(DatoPersonale)                -- E' UN: eredita la promessa di Mostra
+  invariant valore.Len = 16 : "sedici caratteri"
+end
+
+type str! with this.Len = 5 Cap
+class Indirizzo
+  var str! via
+  var str! localita
+  var Cap cap                                     -- PARTE DI: un attributo
+  invariant via <> "" and localita <> "" : "completo, o niente"
+  proc Init(str! via, str! localita, Cap cap)
+    this.via := via
+    this.localita := localita
+    this.cap := cap
+  end
+end
+
+class Paziente
+  var int! id
+  var CodiceFiscale! cf
+  var Indirizzo casa
+  proc Init(int! id, CodiceFiscale! cf)
+    this.id := id
+    this.cf := cf
+  end
+end
+class Pazienti
+  var dict[Paziente]! righe := {}
+  proc Aggiungi(Paziente! p)
+    pre not righe.Has(p.cf.valore) : "chiave: questo codice fiscale c'e' gia'"      -- FA DA: lo sa solo l'archivio
+    righe[p.cf.valore] := p
+  end
+end

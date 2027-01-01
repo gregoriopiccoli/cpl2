@@ -83,6 +83,7 @@ architecture Design
     role Notified    class                         -- la View, vista da chi la avvisa
     rule Model not knows View, Controller : "si prova, si salva e si rilegge senza uno schermo"
     rule Controller not knows View
+    rule View not modifies Model : "chiede al Controller, che poi avvisa anche le altre View"
     rule View implements Notified : "una View che nessuno avvisa resta indietro"
     rule Notified defines UpdateView
     rule Controller defines UpdateViews : "un posto solo, dove finisce ogni operazione"

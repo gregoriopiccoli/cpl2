@@ -1,0 +1,35 @@
+-- ogni riga prova a rompere un concetto: con -c si ferma, senza no
+import pazienti, visite
+proc caso(str! nome, () f)
+  try
+    f()
+    ? nome, ": nessuno se n'e' accorto"
+  catch (error e)
+    ? nome, ": ", e.Message()
+  end
+end
+const str! CF := "RSSMRA80A01H501U"
+proc corto()
+  ? pazienti.CodiceFiscale("RSSMRA").valore.Len, " caratteri"
+end
+proc cap()
+  ? pazienti.Indirizzo("via Roma 1", "Pisa", "561").cap
+end
+proc incompleto()
+  ? pazienti.Indirizzo("", "Pisa", "56100").cap
+end
+proc doppio()
+  var pazienti.Pazienti! p := pazienti.Pazienti()
+  p.Aggiungi(pazienti.Paziente(1, pazienti.CodiceFiscale(CF)))
+  p.Aggiungi(pazienti.Paziente(2, pazienti.CodiceFiscale(CF)))
+end
+proc ripetuto()
+  var visite.Visite! v := visite.Visite()
+  v.Aggiungi(pazienti.CodiceFiscale(CF))
+  v.Aggiungi(pazienti.CodiceFiscale(CF))
+end
+caso("codice fiscale corto", corto)
+caso("cap di tre cifre", cap)
+caso("indirizzo senza via", incompleto)
+caso("due pazienti uguali", doppio)
+caso("due visite dello stesso paziente", ripetuto)

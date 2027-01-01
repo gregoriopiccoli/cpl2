@@ -1,0 +1,220 @@
+-- i documenti di una cartella nel browser: a sinistra l'albero dei file, a destra quello scelto. Vedi LEGGIMI.md
+--   ./cpl2 -c --jit docs/web/manuali [porta] [cartella], poi http://127.0.0.1:8080/
+import http, html, os, file, param
+-- i file che si mostrano come testo; gli altri (.pcd, librerie, database) nell'albero non ci sono
+const array[str]! TESTI := ["cpl", "arch", "out", "cpp", "h", "c", "sh", "py", "txt", "html", "css", "js"]
+const str! MARKDEEP := "https://casual-effects.com/markdeep/latest/markdeep.min.js"
+-- i titoli dei manuali hanno gia' il loro numero
+const str! SENZA_NUMERI := "<style>h1:before,h2:before,h3:before,h4:before,h5:before{content:none!important}.tocNumber{display:none}</style>"
+func str! estensione(str! nome) pure
+  result := iif(nome.RAt(".") < 0, "", nome.Substr(iif(nome.RAt(".") < 0, 0, nome.RAt(".") + 1)).Lower())
+end
+func bool! siMostra(str! nome) pure
+  result := nome.Left(1) <> "." and (estensione(nome) = "md" or (exists str! e in TESTI : e = estensione(nome)))
+end
+-- un percorso dentro un indirizzo; le barre restano
+func str! indirizzo(str! s) pure
+  result := ""
+  for int i := 0 to s.Len - 1
+    var str! c := s.Substr(i, 1)
+    var int! q := "%&+=# ?".At(c)
+    result := result + iif(q < 0, c, "%" + "25262B3D23203F".Substr(iif(q < 0, 0, q) * 2, 2))
+  end
+end
+func str! cambia(str! s, str! che, str! con) pure
+  var str! resto := s
+  result := ""
+  while resto.At(che) >= 0
+    result := result + resto.Left(resto.At(che)) + con
+    resto := resto.Substr(resto.At(che) + che.Len)
+  end
+  result := result + resto
+end
+-- [x](<due parole.md>) -> [x](due%20parole.md): la forma con < e > Markdeep non la conosce
+func str! collegamenti(str! s) pure
+  var str! resto := s
+  result := ""
+  while resto.At("](<") >= 0
+    var str! dopo := resto.Substr(resto.At("](<") + 3)
+    result := result + resto.Left(resto.At("](<") + 2)
+    if dopo.At(">)") >= 0
+      result := result + indirizzo(dopo.Left(dopo.At(">)")))
+      resto := dopo.Substr(dopo.At(">)") + 1)
+    else
+      resto := "<" + dopo
+    end
+  end
+  result := result + resto
+end
+-- `codice` lo capisce anche Markdeep, ma non se finisce con \, se ha un \| (in una tabella), se e' fra piu' apici, o se dopo c'e' una
+-- cifra: questi diventano <code>
+func str! codici(str! s) pure
+  var str! resto := s
+  result := ""
+  while resto.At("`") >= 0
+    var str! apici := "`"
+    result := result + resto.Left(resto.At("`"))
+    resto := resto.Substr(resto.At("`"))
+    while resto.Left(apici.Len + 1) = apici + "`"
+      apici := apici + "`"
+    end
+    resto := resto.Substr(apici.Len)
+    var int! f := resto.At(apici)
+    if f < 0
+      result := result + apici
+    else
+      var str! c := resto.Left(f)
+      resto := resto.Substr(f + apici.Len)
+      if apici.Len > 1 or c.Right(1) = "\" or c.At("\|") >= 0 or resto <> "" and "0123456789".At(resto.Left(1)) >= 0
+        result := result + "<code>" + html.sicuro(cambia(iif(apici.Len > 1, c.Trim(), c), "\|", "|")) + "</code>"
+      else
+        result := result + "`" + c + "`"
+      end
+    end
+  end
+  result := result + resto
+end
+-- il nome che GitHub da' a un titolo: "## 3. Cosa c'e'" e' #3-cosa-ce
+func str! ancora(str! titolo) pure
+  var str! s := titolo.Lower()
+  result := ""
+  for int i := 0 to s.Len - 1
+    var str! c := s.Substr(i, 1)
+    result := result + iif(c = " ", "-", iif(c > "~" or c >= "a" and c <= "z" or c >= "0" and c <= "9" or c = "-" or c = "_", c, ""))
+  end
+end
+func str! leggiFile(str! nome)
+  var file.File! f := file.File()
+  f.Open(nome)
+  result := f.ReadAll()
+  f.Close()
+end
+-- Un .md come lo vuole Markdeep. I < e & si proteggono, se no il browser prende <nome> per un tag; Markdeep li rimette a posto.
+-- Prima e dopo un blocco di codice ci vuole una riga vuota: con due blocchi attaccati perde il conto e rovina tutto quello che segue
+func str! perMarkdeep(str! nome)
+  var file.File! f := file.File()
+  var file.MemFile! m := file.MemFile()
+  var str! chiude := ""                       -- dentro un blocco: gli apici che lo chiudono
+  var bool! vuoto := false                    -- il blocco aperto non ha ancora righe; se resta vuoto Markdeep non lo chiude
+  f.Open(nome)
+  for each str! riga in f
+    var str! s := riga
+    var str! t := riga.Trim()
+    var bool! apre := chiude = "" and t.Left(3) = "```" and t.Substr(3).At("`") < 0
+    if apre
+      m.WriteLine("")
+      chiude := t.Left(iif(t.Left(4) = "````", 4, 3))
+      vuoto := true
+    elseif chiude <> "" and t = chiude
+      chiude := ""
+      s := iif(vuoto, " " + Chr(10), "") + riga + Chr(10)
+    elseif chiude <> ""
+      vuoto := false
+    else
+      if riga.Left(1) = "#"
+        m.WriteLine("&lt;a name='" + ancora(cambia(riga, "#", "").Trim()) + "'&gt;&lt;/a&gt;" + Chr(10))
+      end
+      s := codici(collegamenti(s))
+    end
+    m.WriteLine(html.sicuro(s))
+  end
+  f.Close()
+  result := m.Text()
+end
+
+class Manuali <http.Programma>
+  var str! cartella := ""                     -- i documenti, senza barra finale
+  var str! casa := ""                         -- manuali.css e manuali.js, con la barra
+  proc Init(str! cartella, str! casa)
+    this.cartella := cartella
+    this.casa := casa
+  end
+  -- <ul> con una voce per ogni cartella e ogni file; una cartella senza niente da mostrare non c'e'
+  func html.Nodo! Albero(str! dove)
+    var html.Nodo! ul := html.El("ul", {})
+    var any nomi := os.Dir(cartella + "/" + dove + "*", split := true)
+    if nomi <> nil
+      for each str! d in nomi["dirs"] with d.Left(1) <> "." and not os.IsLink(cartella + "/" + dove + d)
+        var html.Nodo! dentro := Albero(dove + d + "/")
+        if dentro.figli.Len > 0
+          ul.figli.Append(html.El("li", {}, html.El("details", {}, html.El("summary", {}, d), dentro)))
+        end
+      end
+      for each str! f in nomi["files"] with siMostra(f) and not os.IsLink(cartella + "/" + dove + f)
+        ul.figli.Append(html.El("li", {"class": iif(estensione(f) = "md", "md", "altro")}, html.El("a", {"href": "/file/" + indirizzo(dove + f), "target": "documento"}, f)))
+      end
+    end
+    result := ul
+  end
+  func str! Pagina()
+    result := "<!DOCTYPE html>" + html.El("html", {"lang": "it"},
+      html.El("head", {},
+        html.El("meta", {"charset": "utf-8"}),
+        html.El("title", {}, "Documenti"),
+        html.El("style", {}, "@import url(/manuali.css);"),
+        html.El("script", {"src": "/manuali.js", "defer": true})),
+      html.El("body", {},
+        html.El("nav", {}, html.El("h1", {}, "Documenti"), Albero("")),
+        html.El("iframe", {"name": "documento", "title": "Il documento scelto", "src": "/vuoto"}))).Testo()
+  end
+  -- il file nella cartella, o nil: niente ".." ne' nomi nascosti, e non si esce seguendo un collegamento
+  func str trova(str! percorso) local
+    var str! fin := cartella
+    var bool! va := siMostra(percorso.Substr(percorso.RAt("/") + 1))
+    var str! resto := percorso + "/"
+    while resto <> ""
+      var str! pezzo := resto.Left(resto.At("/"))
+      resto := resto.Substr(resto.At("/") + 1)
+      fin := fin + "/" + pezzo
+      va := va and pezzo <> "" and pezzo.Left(1) <> "." and pezzo.At(Chr(0)) < 0 and not os.IsLink(fin)
+    end
+    result := iif(va and file.Exist(fin), fin, nil)
+  end
+  func http.Risposta! Documento(str! percorso)
+    var str nome := trova(percorso)
+    if nome = nil
+      result := http.Risposta("Non c'e': " + percorso, 404, "text/plain")
+    elseif estensione(nome) = "md"
+      -- un .md e' una pagina HTML: la prima riga carica Markdeep, che trasforma il resto. defer: quando la pagina e' arrivata tutta
+      var str! libreria := iif(file.Exist(casa + "markdeep.min.js"), "/markdeep.min.js", MARKDEEP)
+      result := http.Risposta("<meta charset='utf-8' lang='it'><style class='fallback'>body{visibility:hidden}</style>" + SENZA_NUMERI + "<script defer src='" + libreria + "'></script>" + Chr(10) + perMarkdeep(nome))
+    else
+      result := http.Risposta(leggiFile(nome), tipo := "text/plain")
+    end
+  end
+  func http.Risposta! Rispondi(http.Richiesta! r)
+    var str! p := r.percorso
+    if r.metodo <> "GET"
+      result := http.Risposta("solo GET", 405, "text/plain")
+    elseif p = "/"
+      result := http.Risposta(Pagina())
+    elseif p = "/vuoto"
+      result := http.Risposta("<!DOCTYPE html><meta charset='utf-8'><p style='font-family:sans-serif;color:#767676;margin:3em'>Scegli un documento a sinistra.</p>")
+    elseif p = "/manuali.css"
+      result := http.Risposta(leggiFile(casa + "manuali.css"), tipo := "text/css")
+    elseif p = "/manuali.js" or p = "/markdeep.min.js" and file.Exist(casa + "markdeep.min.js")
+      result := http.Risposta(leggiFile(casa + p.Substr(1)), tipo := "text/javascript")
+    elseif p.Left(6) = "/file/"
+      result := Documento(http.decodifica(piu(p.Substr(6))))
+    else
+      result := http.Risposta("Non c'e': " + p, 404, "text/plain")
+    end
+  end
+end
+-- in un percorso + e' un piu'; solo in un form e' uno spazio
+func str! piu(str! s) pure
+  result := ""
+  for int i := 0 to s.Len - 1
+    result := result + iif(s.Substr(i, 1) = "+", "%2B", s.Substr(i, 1))
+  end
+end
+
+var array[str]! a := param.Args()
+var int! porta := iif(a.Len > 0, IntVal(a[0], 8080), 8080)
+var str! cartella := iif(a.Len > 1, a[1], param.WorkingPath() + "..")
+if os.IsDir(cartella)
+  ? "http://127.0.0.1:", porta, "/"
+  http.ServiInsieme(Manuali(cartella, param.WorkingPath()), porta)
+else
+  ? cartella, ": la cartella non c'e'"
+end

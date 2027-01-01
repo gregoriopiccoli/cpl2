@@ -1,0 +1,69 @@
+-- L'esempio di docs/Guida concetti.md
+architecture Studio
+
+  pattern Archiviato
+    role DB        table {NAME}
+    role Scheda    class                          -- una riga
+    role Archivio  class                          -- tutte le righe
+    field key "chiave"
+    rule Scheda not knows Archivio : "una scheda si prova da sola"
+    rule Archivio defines Aggiungi
+  end
+
+  -- E' UN: quello che vale per un dato personale vale per il codice fiscale
+  concept "dato personale" (field f and parts) for field
+    Riguarda una persona precisa.
+
+    role DB        "non esce nelle copie di prova"
+    role Scheda    "si mostra solo con il permesso"
+    not role Archivio : "nessun controllo in piu'"
+  end
+  concept "codice fiscale"("dato personale") for field
+    Quello italiano, di una persona.
+
+    term cf, codfis
+    role Scheda    "sedici caratteri, e si mostra solo con il permesso"
+  end
+
+  -- PARTE DI: un indirizzo ha un CAP
+  concept "indirizzo" (field f) for field
+    Dove si trova qualcuno.
+
+    field via, localita
+    field cap "CAP"
+    role DB        "una colonna per parte"
+    role Scheda    "completo, o niente"
+    not role Archivio : "nessun controllo in piu'"
+  end
+  concept "CAP" (field f) for field
+    Il codice postale italiano.
+
+    role DB        "testo: comincia anche per zero"
+    role Scheda    "cinque caratteri"
+    not role Archivio : "nessun controllo in piu'"
+  end
+
+  -- FA DA: una promessa su uno o piu' campi, in una tabella
+  concept "chiave" (field f, ...) for Archiviato
+    Questi campi, insieme, trovano una riga sola.
+
+    law unica(a, b) a <> b implies a.f <> b.f
+    role DB        "unique"
+    not role Scheda : "una riga da sola non sa se ce n'e' un'altra"
+    role Archivio  "rifiuta la seconda"
+  end
+end
+
+occurrence Pazienti of Archiviato
+  role Scheda class pazienti.Paziente
+  role Archivio class pazienti.Pazienti
+  field key := id
+  field cf "codice fiscale", "chiave"             -- che cos'e', e che cosa fa qui
+  field casa "indirizzo", "dato personale"
+end
+occurrence Visite of Archiviato
+  role Scheda class visite.Visita
+  role Archivio class visite.Visite
+  field key := numero
+  field cf "codice fiscale"                       -- lo stesso dato, ma qui non fa da chiave
+end

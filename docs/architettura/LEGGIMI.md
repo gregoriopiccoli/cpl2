@@ -1,6 +1,6 @@
 # Una sintassi per l'architettura (proposta, in prova)
 
-La guida completa, con tutti gli esempi, è `docs/Guida architetture.md`. Qui ci sono i file e le note di lavoro.
+La guida completa, con tutti gli esempi, è `docs/Guida architetture.md`. Qui ci sono i file e le note di lavoro. Per i soli concetti c'è `docs/Guida concetti.md`, con l'esempio in `studio/`. Per eseguire tutti i controlli: `controlla.sh`, e `docs/Guida controlli.md`.
 
 Mette in ordine i tentativi di `t.cpl` e `architetture.cpl`. Non è cpl2: è una lingua accanto, con le stesse abitudini.
 
@@ -9,7 +9,8 @@ Mette in ordine i tentativi di `t.cpl` e `architetture.cpl`. Non è cpl2: è una
 | `gestionale.arch` | l'architettura di `t.cpl`, riscritta tutta con questa sintassi |
 | `leggi.cpl` (con `lettore.cpl`) | la legge, controlla quello che si può controllare senza il codice, e mostra che cosa ne segue per un'occorrenza |
 | `design.arch`, `design/` | Singleton, Decorator, Observer, Abstract Factory, MVC e MVP nella stessa sintassi, con il codice cpl2, giusto e sbagliato |
-| `verifica.cpl` (con `fatti.cpl`) | controlla le `rule` sul codice compilato, che legge con `cpl2-asm` |
+| `schema.cpl` | confronta le occorrenze con le tabelle vere di un database SQLite (guida, 9.3). `schema_prova.cpl` crea un database di esempio |
+| `verifica.cpl` (con `fatti.cpl` e `modifiche.cpl`) | controlla le `rule` sul codice compilato, che legge con `cpl2-asm` |
 
 ```sh
 ./cpl2 -c --jit docs/architettura/leggi docs/architettura/gestionale.arch Articoli
@@ -28,9 +29,9 @@ risponde. Nel pattern `field key` chiede una chiave; nell'occorrenza `field key 
 scrivere un'occorrenza.
 
 **Le parole del gestionale non sono parole della lingua.** Master, Detail, Weak, transazione, chiave, gruppo le definisce l'architettura.
-La lingua ne ha nove, più quelle prese da cpl2. Un'altra azienda, o un altro genere di programmi, definisce le sue.
+La lingua ne ha dieci, più quelle prese da cpl2. Un'altra azienda, o un altro genere di programmi, definisce le sue.
 
-## Le nove parole
+## Le dieci parole
 
 Quattro contenitori, chiusi da `end`:
 
@@ -41,15 +42,16 @@ Quattro contenitori, chiusi da `end`:
 | `concept "progressivo fiscale" (field numero, ...) for MasterDetail` | un significato che attraversa i ruoli. `for` dice a che cosa si applica: un pattern, `field`, `operation` |
 | `occurrence Taglie of Detail, Weak[Articoli]` | un caso vero. Più pattern insieme, separati da virgole. `occurrence CasiDUso(DocumentiDiItem) of ...` deriva da un'altra: una famiglia di classi che ne specializza una, e i ruoli non riscritti restano quelli |
 
-Cinque istruzioni, che stanno dentro:
+Sei istruzioni, che stanno dentro:
 
 | | nel pattern | nel concetto | nell'occorrenza |
 |---|---|---|---|
 | `role` | chi serve, e come si chiama di solito | che cosa tocca a quel ruolo | chi è, se il nome non è il solito |
-| `field` | che campi servono | | quali sono, e che concetti portano |
+| `field` | che campi servono | di che parti è fatto | quali sono, e che concetti portano |
 | `operation` | che cosa si può fare, e che cosa modifica | | |
 | `rule` | che cosa il codice non può fare | lo stesso | |
 | `law` | che cosa vale sui dati | lo stesso | |
+| `term` | | le altre parole per dirlo: sinonimi, un ruolo, un'altra lingua | |
 
 `rule` si controlla leggendo il programma, `law` guardando i dati o con delle prove.
 
@@ -86,7 +88,7 @@ va dall'intestazione alla prima riga vuota (o a `end`). Se la riga vuota manca, 
 
 ## Che cosa controlla il lettore
 
-- nomi che non esistono: pattern, concetti, ruoli, il padre di un weak
+- nomi che non esistono: pattern, concetti, ruoli (anche dentro le `rule`), il padre di un weak
 - un campo chiesto da un pattern e non dato (`Taglie: manca line`)
 - un concetto sulla cosa sbagliata (`"progressivo fiscale" e' per MasterDetail, ma DatiSanitari e' Master, Weak[Pazienti]`) o con i campi sbagliati
 - un weak la cui chiave non ha lo spazio per quella del padre
@@ -96,7 +98,7 @@ va dall'intestazione alla prima riga vuota (o a `end`). Se la riga vuota manca, 
 E fa vedere quello che segue da poche righe: per `Articoli`, due righe più l'intestazione e `end`, i nomi delle quattro parti, le
 operazioni, i concetti, e che cancellarlo cancella taglie e codici a barre.
 
-**`leggi` non controlla** `rule` e `law` (le legge e basta), né se le classi e le tabelle nominate esistono. Per tabelle e classi c'è una prova in
+**`leggi` non controlla** se `rule` e `law` sono vere (delle `rule` guarda che i ruoli nominati esistano, e segnala i verbi che nessuno controlla), né se le classi e le tabelle nominate esistono. Per tabelle e classi c'è una prova in
 `docs/concetti/occorrenze.cpl`; per una parte delle `rule` c'è `verifica.cpl` (sotto).
 
 ## I design pattern: Singleton, Decorator, Observer, Abstract Factory
@@ -195,19 +197,20 @@ VisteSbagliate of DelegateDecorator
    NO   Decorator delegates Component: vista.AMano non delega a vista.Vista -- a mano, un metodo aggiunto domani resta fuori
 ```
 
-I verbi sono otto: `implements`, `delegates`, `knows`, `defines`, `observes`, `covers` (a ogni elemento di là ne corrisponde uno di qua), `follows` e
-`hides variables`. `not` va prima del verbo, `only` prima del ruolo. `kit.Factory` è un ruolo dell'occorrenza passata come parametro. `knows` vuol dire «nomina la classe», non «chiama i suoi metodi»: quello che passa da
+I verbi sono nove: `implements`, `delegates`, `knows`, `defines`, `observes`, `covers` (a ogni elemento di là ne corrisponde uno di qua), `follows` e
+`hides variables`, e `modifies` (il codice di A cambia un oggetto di B; guida, capitolo 4). `not` va prima del verbo, `only` prima del ruolo. `kit.Factory` è un ruolo dell'occorrenza passata come parametro. `knows` vuol dire «nomina la classe», non «chiama i suoi metodi»: quello che passa da
 un `any` non si vede. `A not knows B` e `not A knows B` sono la stessa regola. Una regola con un altro verbo esce con `?`, non con `ok`. Lo stesso se una
 delle classi nominate non è fra il codice letto. `defines Init, Clone` vede che ci sono, non che facciano
 la cosa giusta: quella è la `law uno`, che nessuno controlla.
 
 ## Che cosa resta aperto
 
-- **I concetti che si incontrano.** Serve `fact`, le parole comuni con cui i concetti si parlano (`identifica`, `sensibile`): senza, la regola
-  della privacy, «mai nella stessa tabella», qui è solo un testo.
-- **Le caselle sono testo.** `role DB "unique(serie, numero)"` lo capisce una persona. Per generare o controllare servirebbe una forma per
+- **I concetti che si incontrano.** La regola della privacy ora si controlla (`rule "dice chi e'" not with "sensibile"`, guida 6.1 e 6.2), con tre relazioni:
+  «è un» (`concept "a"("b")`), «parte di» (`field` nel concetto), «fa da» (`for Entity`). `term` trova i campi che nessuno ha descritto (6.3), fra quelli nominati
+  nelle occorrenze e, con `schema.cpl`, fra le colonne vere. Mancano gli altri modi di incontrarsi: il posto di `fact`.
+- **Le caselle sono testo.** Solo `role DB "unique(serie, numero)"` lo capisce anche `schema.cpl`; le altre le capisce una persona. Per generare o controllare servirebbe una forma per
   ogni ruolo.
-- **Le frasi delle `rule`.** `only A knows B` si controlla fra classi, non ancora quando B è una tabella; `only A modifies campo` no. I verbi bastano? Poche forme fisse si
+- **Le frasi delle `rule`.** `only A knows B` si controlla fra classi, non ancora quando B è una tabella; `A modifies B` fra classi sì, `only A modifies campo` no. I verbi bastano? Poche forme fisse si
   controllano, una lingua libera no.
 - **`observer` o `includes`?** `observer` esiste già in cpl2 e dice la cosa giusta (il padre non sa del figlio), ma negli eventi il legame
   si crea assegnando una variabile; qui c'è sempre.

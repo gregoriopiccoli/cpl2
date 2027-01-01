@@ -13,9 +13,12 @@ class Fatti
   var array[str]! locali := []
   var array[str]! ristretti := []     -- gli attributi con redef
   var bool! aperta := false           -- not liskov
+  var dict[str]! importa := {}        -- modulo: com'e' scritto nell'import -> nome pieno, dalla cartella
+  var dict[str]! presi := {}          -- modulo: i nomi dei from -> modulo.nome
 end
 var dict[any]! noti := {}
 var array[str]! letti := []
+var dict[any]! righe := {}            -- modulo -> il suo listato, una riga per pcode: lo usa modifiche.cpl
 var str! asm := ""                    -- il percorso di cpl2-asm
 var str! cartella := ""
 func bool! ha(array[str]! a, str! x) pure
@@ -30,25 +33,69 @@ func array[str]! parole(str! s)
     resto := iif(i < 0, "", resto.Substr(i + 1).Trim())
   end
 end
+-- geo.base e' geo/base.pcd
+func str! Percorso(str! modulo)
+  result := cartella + "/"
+  for int i := 0 to modulo.Len - 1
+    result := result + iif(modulo.Substr(i, 1) = ".", "/", modulo.Substr(i, 1))
+  end
+  result := result + ".pcd"
+end
+-- "import base" scritto in geo/api e' geo.base; se li' non c'e', e' una libreria
+func str! Risolto(str! da, str! scritto)
+  result := scritto
+  if da.RAt(".") >= 0
+    if file.Exist(Percorso(da.Left(max0(da.RAt("."))) + "." + scritto))
+      result := da.Left(max0(da.RAt("."))) + "." + scritto
+    end
+  end
+end
+-- i moduli in cui puo' stare geo.base.Classe.evento: ogni inizio che e' un file
+proc LeggiDi(str! x)
+  for int i := 1 to x.Len
+    if iif(i = x.Len, ".", x.Substr(Min(i, x.Len - 1), 1)) = "."
+      Leggi(x.Left(i))
+    end
+  end
+end
+-- tutti quelli della cartella e delle sottocartelle; davanti: "", o "geo."
+proc LeggiTutti(str! davanti := "")
+  var str! p := Percorso(davanti + "*")
+  var str! q := p.Left(p.Len - 5)
+  for each str! x in os.Dir(q + "*.pcd", dirs := false)
+    Leggi(davanti + x.Left(x.Len - 4))
+  end
+  for each str! x in os.Dir(q + "*", files := false) with x.At(".") < 0 and not os.IsLink(q + x)
+    LeggiTutti(davanti + x + ".")
+  end
+end
+-- il nome scritto e' un modulo importato, o l'inizio di uno: geo di geo.base
+func bool! eModulo(any m, str! x)
+  result := exists str! y in m.importa.Keys() : y = x or y.Left(x.Len + 1) = x + "."
+end
 proc Leggi(str! modulo)
   var bool! nuovo := not ha(letti, modulo)
   if nuovo
     letti.Append(modulo)
   end
-  if nuovo and file.Exist(cartella + "/" + modulo + ".pcd")     -- se non c'e' resta sconosciuto, e le regole danno "?"
+  if nuovo and file.Exist(Percorso(modulo))     -- se non c'e' resta sconosciuto, e le regole danno "?"
     var file.Pipe! p := file.Pipe()
-    if os.Exec([asm, cartella + "/" + modulo + ".pcd"], output := p) = nil
+    if os.Exec([asm, Percorso(modulo)], output := p) = nil
       raise("non si legge " + modulo)
     end
     var Fatti! m := Fatti()
     m.nome := modulo
     noti[modulo] := m
+    righe[modulo] := []
     var any c := nil
     var any ev := nil
     var bool! corpo := false
     var array[str]! nomi := []        -- i nomi letti sulla riga corrente
+    var array[str]! scritti := []     -- i nomi di un import, o di un from
+    var str! via := ""                -- l'ultimo nome letto e' un modulo, scritto cosi'
     while not p.Eof()
       var array[str]! t := parole(p.Read())
+      righe[modulo].Append(t)
       var str! op := iif(t.Len > 1, t[iif(t.Len > 1, 1, 0)], "")
       switch t[0]
         case "LINE"
@@ -94,13 +141,32 @@ proc Leggi(str! modulo)
           end
         case "ENDFUNC", "ENDPROC", "ABSTRACT"
           corpo := false
+        case "IMPORTID"
+          scritti.Append(op)
+        case "IMPORTIDX"
+          scritti.Append(scritti.Remove(scritti.Len - 1) + "." + op)
+        case "IMPORT"
+          for each str! x in scritti
+            m.importa[x] := Risolto(modulo, x)
+          end
+          scritti := []
+        case "FROM"
+          for each str! x, int! i in scritti with i > 0
+            m.presi[x] := Risolto(modulo, scritti[0]) + "." + x
+          end
+          scritti := []
         case "LOAD", "LOAD_LOCAL", "LOAD_MODULE"
-          nomi.Append(modulo + "." + op)
-          (iif(c = nil, m, c)).nomina.Append(modulo + "." + op)
+          via := iif(eModulo(m, op), op, "")
+          nomi.Append(m.presi.Get(op, modulo + "." + op))
+          (iif(c = nil, m, c)).nomina.Append(nomi[nomi.Len - 1])
         case "LOADX"
           -- q.C: il nome prima era un modulo importato
           var str! q := iif(nomi.Len = 0, "", nomi[max0(nomi.Len - 1)])
-          var str! x := q.Substr(q.At(".") + 1) + "." + op
+          var str! x := q + "." + op
+          if via <> ""
+            x := m.importa.Get(via, via) + "." + op
+            via := iif(eModulo(m, via + "." + op), via + "." + op, "")
+          end
           nomi := [y for each str! y, int! i in nomi with i < nomi.Len - 1]
           nomi.Append(x)
           (iif(c = nil, m, c)).nomina.Append(x)
@@ -112,7 +178,16 @@ proc Leggi(str! modulo)
           nomi := []
         case "DELEGATE"
           c.delega := nomi
+        case "ENUM"
+          (iif(c = nil, m, c)).definisce.Append(op)
+        case "CLASS_WITH"                       -- uno stato con il nome
+          if c <> nil and t.Len > 4
+            c.definisce.Append(t[4])
+          end
         case "VAR", "VAR_STORE"
+          if not corpo
+            (iif(c = nil, m, c)).definisce.Append(op)
+          end
           if c = nil and not corpo
             m.variabili.Append(op)
           elseif c <> nil and not corpo and nomi.Len > 0

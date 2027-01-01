@@ -1,0 +1,402 @@
+-- confronta un'architettura con le tabelle vere di un database SQLite: le colonne che mancano, quelle che sembrano un concetto e nessuno
+-- l'ha detto, i concetti che non devono stare insieme, gli indici unici e le chiavi esterne che mancano. Il database si apre in sola lettura, e dei dati non si legge niente. Vedi LEGGIMI.md
+import lettore, param, sqlite, file
+
+class Colonna
+  var str! nome := ""
+  var int! pk := 0                    -- il posto nella chiave primaria, da 1
+  var str! versoTab := ""             -- chiave esterna: quale tabella, quale colonna
+  var str! versoCol := ""
+  var str! campo := ""                -- come la chiama l'occorrenza; "" se non la nomina
+  var array[str]! e := []             -- i concetti dichiarati
+  var array[str]! forse := []         -- quelli a cui somiglia
+end
+class Tabella
+  var str! nome := ""
+  var any o := nil                    -- l'occorrenza che la descrive
+  var str! ruolo := ""
+  var array[Colonna]! colonne := []
+  var array[any]! uniche := []        -- gruppi di colonne che non si ripetono: la chiave primaria, gli indici unici
+  var array[any]! esterne := []       -- chiavi esterne: |tabella, le mie colonne, le sue|
+  func any Colonna_(str! n)
+    result := nil
+    for each Colonna! c in colonne with c.nome.Upper() = n.Upper()
+      result := c
+    end
+  end
+  func array[str]! Chiave()
+    result := []
+    for int i := 1 to colonne.Len
+      for each Colonna! c in colonne with c.pk = i
+        result.Append(c.nome)
+      end
+    end
+  end
+end
+var dict[any]! tabelle := {}          -- il nome in maiuscolo: SQLite non le distingue
+var int! guardare := 0
+var int! forse := 0
+
+proc leggiDatabase(str! nome)
+  var sqlite.Connection! db := sqlite.DB(nome, readonly := true).Connect()
+  for each dict[any]! t in db.Query[dict[any]]("select name from sqlite_master where type = 'table' and name not like 'sqlite\_%' escape '\' order by name")
+    var Tabella! x := Tabella()
+    x.nome := t["name"]
+    for each dict[any]! r in db.Query[dict[any]]("select name, pk from pragma_table_info(?) order by cid", x.nome)
+      var Colonna! c := Colonna()
+      c.nome := r["name"]
+      c.pk := r["pk"]
+      x.colonne.Append(c)
+    end
+    tabelle[x.nome.Upper()] := x
+  end
+  for each any x in tabelle
+    if x.Chiave().Len > 0
+      x.uniche.Append(x.Chiave())
+    end
+    -- un indice su una parte delle righe, o su un'espressione (una colonna senza nome), non promette niente
+    for each dict[any]! i in db.Query[dict[any]]("select name from pragma_index_list(?) where [unique] = 1 and partial = 0", x.nome)
+      var array[any]! k := [r["name"] for each dict[any]! r in db.Query[dict[any]]("select name from pragma_index_info(?) order by seqno", i["name"])]
+      if not (exists any c in k : c = nil)
+        x.uniche.Append([Str(c) for each any c in k])
+      end
+    end
+    var any prima := nil
+    for each dict[any]! r in db.Query[dict[any]]("select id, seq, [table] as t, [from] as da, [to] as a from pragma_foreign_key_list(?) order by id, seq", x.nome)
+      var any y := tabelle.Get(Str(r["t"]).Upper())
+      var str! verso := ""
+      if r["a"] <> nil
+        verso := r["a"]
+      elseif y <> nil                                      -- non dice la colonna: e' la chiave primaria dell'altra
+        var array[str]! k := y.Chiave()
+        if r["seq"] < k.Len
+          verso := k[r["seq"]]
+        end
+      end
+      if r["id"] <> prima
+        x.esterne.Append(|Str(r["t"]), [], []|)
+        prima := r["id"]
+      end
+      x.esterne[x.esterne.Len - 1][1].Append(r["da"])
+      x.esterne[x.esterne.Len - 1][2].Append(verso)
+      var any c := x.Colonna_(r["da"])
+      if c <> nil and y <> nil
+        c.versoTab := y.nome
+        c.versoCol := verso
+      end
+    end
+  end
+  db.Close()
+end
+
+-- le tabelle di un'occorrenza: |ruolo, nome|
+func array[any]! tabelleDi(any o)
+  var any s := lettore.schede[o.nome]
+  result := []
+  for each str! k in s.ruoli.Keys()
+    var array[str]! t := lettore.token(s.ruoli[k])
+    if t.Len > 1 and t[0] = "table" and not (k.At(".") < 0 and (exists str! j in s.ruoli.Keys() : j.Left(k.Len + 1) = k + "."))
+      result.Append(|k, t[1]|)
+    end
+  end
+end
+func bool! uguali(str! a, str! b)
+  result := lettore.insieme(a) = lettore.insieme(b)
+end
+-- i campi che un'occorrenza chiede: |come li chiama, la colonna|
+func array[any]! campiDi(any o)
+  var any s := lettore.schede[o.nome]
+  var dict[str]! d := {}
+  for each str! c in s.Chiave()
+    d[c] := c
+  end
+  for each str! k in s.campi.Keys()
+    for each str! c in s.Campo(k) with not s.campi.Has(c)
+      d[c] := c
+    end
+  end
+  for each any x in lettore.nominati(o)
+    d[x[0]] := x[1]
+  end
+  for each str! p in s.parti.Keys()
+    d[p] := iif(s.parti[p] = "", p, s.parti[p])
+  end
+  for each str! k in d.Keys()                                -- sede: le colonne sono quelle delle sue parti
+    if exists str! p in s.parti.Keys() : p.Left(k.Len + 1) = k + "."
+      d.Remove(k)
+    end
+  end
+  result := [|k, d[k]| for each str! k in d.Keys()]
+end
+var str! titolo := ""
+proc male(str! chi, str! m)
+  if titolo <> chi
+    ? chi
+    titolo := chi
+  end
+  ? "   ", m
+  guardare := guardare + 1
+end
+
+-- quello che dichiara l'occorrenza, sulle colonne vere
+proc abbina(any o)
+  var array[any]! mie := []
+  for each any x in tabelleDi(o)
+    if tabelle.Has(x[1].Upper())
+      var any t := tabelle[x[1].Upper()]
+      t.o := o
+      t.ruolo := x[0]
+      mie.Append(t)
+    end
+  end
+  for each any x in campiDi(o)
+    for each any t in mie
+      for each any c in t.colonne with uguali(c.nome, x[1])
+        c.campo := x[0]
+        c.e := lettore.cheCose(o.nome, x[0])
+      end
+    end
+  end
+end
+func array[str]! nonE(any t, any c)
+  result := []
+  if t.o <> nil and c.campo <> ""
+    result := lettore.schede[t.o.nome].nonE.Get(c.campo, [])
+  end
+end
+proc controllaOccorrenza(any o)
+  var any s := lettore.schede[o.nome]
+  var array[any]! mie := []
+  for each any x in tabelleDi(o)
+    if tabelle.Has(x[1].Upper())
+      mie.Append(tabelle[x[1].Upper()])
+    else
+      male(o.nome, "la tabella " + x[1] + " non c'e'")
+    end
+  end
+  if mie.Len > 0
+    var array[any]! senza := [x for each any x in campiDi(o) with not (exists any t in mie : exists any c in t.colonne : c.campo = x[0])]
+    var array[str]! nomi := [t.nome for each any t in mie]
+    for each any x in senza
+      male(o.nome, "in " + lettore.unito(nomi, ", ") + " manca " + x[1] + iif(x[0] = x[1], "", " (" + x[0] + ")"))
+    end
+    for each any t in mie
+      var array[str]! k := s.Chiave()
+      if t.ruolo.Right(5) = ".Rows"                           -- le righe hanno la chiave della testata, piu' la loro
+        for each str! c in s.Campo("line")
+          k.Append(c)
+        end
+      end
+      if not (k.Len = t.Chiave().Len and (all str! c, int! i in k : uguali(c, t.Chiave()[i])))
+        male(o.nome, "la chiave di " + t.nome + " e' (" + lettore.unito(t.Chiave(), ", ") + "), non (" + lettore.unito(k, ", ") + ")")
+      end
+    end
+  end
+end
+
+-- le colonne di t per questi campi dell'occorrenza o; [] se ne manca una: quello lo si e' gia' detto
+func array[str]! colonneDi(any o, any t, array[str]! campi)
+  result := []
+  var array[any]! veri := campiDi(o)
+  for each str! f in campi
+    for each any x in veri with x[0] = f
+      for each any c in t.colonne with uguali(c.nome, x[1])
+        result.Append(c.nome)
+      end
+    end
+  end
+  if result.Len <> campi.Len
+    result := []
+  end
+end
+func bool! dentro(any a, array[str]! b)
+  result := all any x in a : exists str! y in b : x.Upper() = y.Upper()
+end
+-- role DB "unique" e role DB "unique(serie, numero)": una promessa che il database deve mantenere
+proc controllaUnici(any o)
+  var any s := lettore.schede[o.nome]
+  var array[any]! gruppi := [g for each any g in s.gruppi with g[1][0] <> "key"]        -- la chiave scelta si e' gia' confrontata
+  for each str! f in s.sono.Keys()
+    for each str! c in s.sono[f]
+      gruppi.Append(|c, [f]|)
+    end
+  end
+  for each any g in gruppi
+    for each any x in lettore.casella(g[0], "DB") with not x[0].nega
+      var array[str]! t := lettore.token(lettore.unito([y for each str! y, int! i in x[0].t with i > 0 and y <> ":"], " ").Substr(1))
+      if t.Len > 0 and t[0] = "unique"
+        var array[str]! campi := g[1]
+        if t.Len > 2 and t[1] = "("
+          -- i nomi sono quelli del concetto: qui il primo campo puo' chiamarsi in un altro modo
+          var any n := lettore.chiLoDice(g[0], "campi")
+          campi := []
+          for each str! y in lettore.elenco([z for each str! z, int! i in t with i > 1 while z <> ")"])
+            var int! k := iif(n = nil, -1, lettore.dove(iif(n = nil, [], n.nomi), y))
+            campi.Append(iif(k >= 0 and k < g[1].Len, g[1][iif(k >= 0 and k < g[1].Len, k, 0)], y))
+          end
+        end
+        controllaUnico(o, campi, g[0])
+      end
+    end
+  end
+end
+proc controllaUnico(any o, array[str]! campi, str! concetto)
+  var bool! fatto := false
+  for each any x in tabelleDi(o) with tabelle.Has(x[1].Upper()) while not fatto
+    var any t := tabelle[x[1].Upper()]
+    var array[str]! k := colonneDi(o, t, campi)
+    if k.Len > 0
+      fatto := true
+      -- se non si ripete una parte, non si ripete nemmeno il tutto
+      if not (exists any u in t.uniche : dentro(u, k))
+        male(o.nome, "manca un indice unico su " + t.nome + " (" + lettore.unito(k, ", ") + "): e' " + lettore.detto(concetto))
+      end
+    end
+  end
+end
+-- da queste colonne di t a quelle di y c'e' una chiave esterna, ognuna con la sua? L'ordine non conta
+func bool! punta(any t, array[str]! da, any y, array[str]! a)
+  result := exists any e in t.esterne : e[0].Upper() = y.nome.Upper() and e[1].Len = da.Len and (all str! c, int! i in da : exists int k := 0 to e[1].Len - 1 : e[1][k].Upper() = c.Upper() and e[2][k].Upper() = a[i].Upper())
+end
+func str! mancaEsterna(any t, array[str]! da, any y, array[str]! a)
+  result := "manca la chiave esterna da " + t.nome + " (" + lettore.unito(da, ", ") + ") a " + y.nome + " (" + lettore.unito(a, ", ") + ")"
+end
+-- rule DB.Rows references DB.Headers : "motivo": dalla tabella di un ruolo a quella di un altro, con la chiave dell'occorrenza
+proc controllaRiferimenti(any o)
+  var any s := lettore.schede[o.nome]
+  var dict[str]! mie := {}
+  for each any x in tabelleDi(o)
+    mie[x[0]] := x[1].Upper()
+  end
+  for each str! regola in s.regole
+    var array[str]! r := lettore.token(regola)
+    if lettore.dove(r, "references") >= 0
+      if r.Len < 3 or lettore.dove(r, "references") <> 1 or r.Len > 3 and r[iif(r.Len > 3, 3, 0)] <> ":"
+        male(o.nome, "non so controllare la regola: " + regola)
+      elseif not mie.Has(r[0]) or not mie.Has(r[2])
+        male(o.nome, r[0] + " references " + r[2] + ": " + iif(mie.Has(r[0]), r[2], r[0]) + " non ha una tabella")
+      elseif tabelle.Has(mie[r[0]]) and tabelle.Has(mie[r[2]])
+        var any t := tabelle[mie[r[0]]]
+        var any y := tabelle[mie[r[2]]]
+        var array[str]! da := colonneDi(o, t, s.Chiave())
+        var array[str]! a := colonneDi(o, y, s.Chiave())
+        if da.Len > 0 and a.Len > 0
+          if not punta(t, da, y, a)
+            male(o.nome, mancaEsterna(t, da, y, a) + iif(r[r.Len - 1].Left(1) = lettore.VIRG, " -- " + r[r.Len - 1].Substr(1), ""))
+          end
+        else                                                     -- le colonne ci sono da una parte sola: in campiDi non mancano
+          male(o.nome, iif(da.Len = 0, t.nome, y.nome) + " non ha tutta la chiave (" + lettore.unito(s.Chiave(), ", ") + ")")
+        end
+      end
+    end
+  end
+end
+-- field key := owner.key, ...: la mia chiave comincia con quella del padre, e il database deve saperlo
+proc controllaFiglio(any o)
+  var any s := lettore.schede[o.nome]
+  var str! p := lettore.padre(o)
+  var bool! figlio := exists str! b in s.pattern : lettore.nodi[b].nomePar <> "" and (exists any r in lettore.nodi[b].righe : r.parola = "field" and lettore.dove(r.t, lettore.nodi[b].nomePar + ".key") > 0)
+  if figlio and lettore.schede.Has(p)
+    var any mie := tabelleDi(o)
+    var any sue := tabelleDi(lettore.nodi[p])
+    if mie.Len > 0 and sue.Len > 0 and tabelle.Has(mie[0][1].Upper()) and tabelle.Has(sue[0][1].Upper())
+      var any t := tabelle[mie[0][1].Upper()]
+      var any y := tabelle[sue[0][1].Upper()]
+      var array[str]! a := colonneDi(lettore.nodi[p], y, lettore.schede[p].Chiave())
+      var int! quanti := a.Len
+      var array[str]! da := colonneDi(o, t, [c for each str! c, int! i in lettore.miaChiave(o.nome) while i < quanti])
+      if a.Len > 0 and da.Len = a.Len
+        if not punta(t, da, y, a)
+          male(o.nome, mancaEsterna(t, da, y, a) + ": dipende da " + p)
+        end
+      end
+    end
+  end
+end
+
+-- che cos'e' una colonna: quello che si e' detto, quello che sembra, e quello che e' la colonna a cui punta. |concetto, perche'|; "" se e' detto
+func array[any]! cheCosa(str! tab, str! col, int! giri := 0)
+  result := []
+  var any t := tabelle.Get(tab.Upper())
+  var any c := iif(t = nil, nil, t.Colonna_(col))
+  if c <> nil and giri < 20
+    for each str! x in c.e
+      result.Append(|x, ""|)
+    end
+    for each str! x in c.forse
+      result.Append(|x, "forse"|)
+    end
+    if c.versoTab <> ""
+      for each any x in cheCosa(c.versoTab, c.versoCol, giri + 1) with not (exists any y in result : y[0] = x[0])
+        result.Append(|x[0], iif(x[1] = "forse", "forse, ", "") + "da " + c.versoTab + "." + c.versoCol|)
+      end
+    end
+  end
+end
+-- le colonne di t che sono un k: "cf (forse "codice fiscale")"; con |testo, certo|
+func array[any]! quelle(any t, str! k)
+  result := []
+  for each any c in t.colonne
+    var array[any]! x := [y for each any y in cheCosa(t.nome, c.nome) with lettore.eUn(y[0], k)]
+    if x.Len > 0
+      result.Append(|c.nome + " (" + iif(x[0][1] = "", "", x[0][1] + ": ") + lettore.detto(x[0][0]) + ")", x[0][1].Left(5) <> "forse"|)
+    end
+  end
+end
+proc controllaTabella(any t)
+  var array[str]! righe := []
+  for each any c in t.colonne with c.forse.Len > 0
+    righe.Append("forse " + c.nome + " e' " + lettore.unito([lettore.detto(x) for each str! x in c.forse], " o ") + ", e nessuno l'ha detto")
+    forse := forse + 1
+  end
+  for each any a in lettore.tutti with a.genere = "architecture"
+    for each any r in a.righe with lettore.conChi(r) and lettore.dove(r.t, "not") = 1
+      var array[any]! primi := quelle(t, r.t[0])
+      var array[any]! secondi := quelle(t, r.t[lettore.dove(r.t, "with") + 1])
+      if primi.Len > 0 and secondi.Len > 0
+        var bool! certo := (exists any x in primi : x[1]) and (exists any x in secondi : x[1])
+        righe.Append(iif(certo, "insieme: ", "se e' cosi', insieme: ") + lettore.unito([x[0] for each any x in primi], ", ") + " con " + lettore.unito([x[0] for each any x in secondi], ", ") + \
+                     iif(r.t[r.t.Len - 1].Left(1) = lettore.VIRG, " -- " + r.t[r.t.Len - 1].Substr(1), ""))
+        guardare := guardare + iif(certo, 1, 0)
+        forse := forse + iif(certo, 0, 1)
+      end
+    end
+  end
+  if righe.Len > 0
+    ? t.nome, iif(t.o = nil, "   nessuna occorrenza la descrive", "")
+    for each str! x in righe
+      ? "   ", x
+    end
+  end
+end
+
+if param.Args().Len < 2
+  ? "uso: schema <architettura> <database>"
+elseif not file.Exist(param.Args()[1])
+  raise("non trovo " + param.Args()[1])
+else
+  lettore.tuttoQuanto(param.Args()[0])
+  leggiDatabase(param.Args()[1])
+  var array[any]! occ := [o for each any o in lettore.tutti with lettore.mia(o)]
+  for each any o in occ
+    abbina(o)
+  end
+  for each any t in tabelle
+    for each any c in t.colonne
+      c.forse := lettore.forse(c.nome, c.e, nonE(t, c))
+    end
+  end
+  for each any o in occ
+    controllaOccorrenza(o)
+    controllaUnici(o)
+    controllaFiglio(o)
+    controllaRiferimenti(o)
+  end
+  for each str! k in tabelle.Keys()
+    controllaTabella(tabelle[k])
+  end
+  ? tabelle.Len, " tabelle, ", ([t for each any t in tabelle with t.o = nil]).Len, " senza occorrenza. ", iif(guardare = 0, "nessun errore", Str(guardare) + " da guardare"), iif(forse = 0, "", ", " + Str(forse) + " forse")
+  if guardare + lettore.errori > 0            -- anche gli errori dell'architettura. Un errore non preso e' l'unico modo di uscire con 1
+    raise(Str(guardare + lettore.errori) + " da guardare")
+  end
+end

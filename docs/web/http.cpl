@@ -1,4 +1,4 @@
--- un server HTTP minimo sul modulo socket: una richiesta alla volta, solo form "urlencoded". Per provare, non per pubblicare
+-- un server HTTP minimo sul modulo socket: una richiesta alla volta, o con ServiInsieme ognuna in un thread; solo form "urlencoded". Per provare, non per pubblicare
 import socket
 class Richiesta
   var str! metodo := "", percorso := ""
@@ -99,26 +99,47 @@ func Richiesta leggi(socket.Socket! s) local
     end
   end
 end
+-- una richiesta, dalla lettura alla risposta. Un errore del programma e' una risposta 500, non ferma il server
+proc una(socket.Socket! c, Programma! p) local
+  c.SetTimeout(5000)
+  var Richiesta r := leggi(c)
+  if r <> nil
+    var Risposta! a := Risposta("", 500)
+    try
+      a := p.Rispondi(r)
+    catch (error e)
+      ? r.percorso, ": ", e.Module(), ":", e.Line(), ": ", e.Message()
+      a := Risposta("errore interno", 500, "text/plain")
+    end
+    var str! nl := Chr(13) + Chr(10)
+    c.Write("HTTP/1.1 " + Str(a.stato) + " -" + nl + "Content-Type: " + a.tipo + "; charset=utf-8" + nl + "Connection: close" + nl + nl + a.corpo, false)
+  end
+  c.Close()
+end
 proc Servi(Programma! p, int! porta, int! richieste := 1000000)
   var socket.Socket! s := socket.Socket()
   if s.Bind(porta) and s.Listen(5)
     for int i := 1 to richieste
       var socket.Socket c := s.Accept()
       if c <> nil
-        c.SetTimeout(5000)
-        var Richiesta r := leggi(c)
-        if r <> nil
-          var Risposta! a := Risposta("", 500)
-          try
-            a := p.Rispondi(r)
-          catch (error e)
-            ? r.percorso, ": ", e.Module(), ":", e.Line(), ": ", e.Message()
-            a := Risposta("errore interno", 500, "text/plain")
-          end
-          var str! nl := Chr(13) + Chr(10)
-          c.Write("HTTP/1.1 " + Str(a.stato) + " -" + nl + "Content-Type: " + a.tipo + "; charset=utf-8" + nl + "Connection: close" + nl + nl + a.corpo, false)
-        end
-        c.Close()
+        una(c, p)
+      end
+    end
+  else
+    ? "la porta ", porta, " non si apre: ", s.Error
+  end
+  s.Close()
+end
+-- come Servi, ma ogni richiesta ha il suo thread: un browser che apre una connessione e non chiede niente non ferma gli altri.
+-- Il programma e' di tutti, quindi dopo non si puo' piu' modificare
+proc ServiInsieme(Programma! p, int! porta, int! insieme := 16)
+  const Programma! fermo := p
+  var socket.Socket! s := socket.Socket()
+  if s.Bind(porta) and s.Listen(50)
+    while true
+      var socket.Socket c := s.Accept()
+      if c <> nil
+        start max insieme una(c, fermo)
       end
     end
   else

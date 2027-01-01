@@ -1,0 +1,1119 @@
+-- chi modifica che cosa: percorre il p-code di ogni corpo con una pila di tipi invece che di valori. Lo usa verifica per "modifies".
+-- Modificare un oggetto e' scrivere un suo attributo, cambiare un suo contenitore, o chiamare un suo metodo che lo fa. Un oggetto
+-- appena creato non conta: non e' ancora di nessuno. Quello che non si capisce resta un dubbio, mai un "va bene"
+import fatti
+
+class Val                             -- che cosa si sa di un valore
+  var array[str]! tipi := []          -- modulo.Classe, "#cont" un contenitore, "#" un valore semplice
+  var bool! ignoto := false           -- puo' essere qualunque cosa
+  var bool! eTipo := false            -- e' un tipo, non un valore
+  var any el := nil                   -- di un contenitore: gli elementi
+  var bool! nuovo := false            -- creato qui
+  var bool! mio := false              -- e' this
+  var bool! mioCont := false          -- e' un contenitore di this
+  var array[str]! chi := []           -- un contenitore: di quali classi (o moduli) e' attributo
+  var str! fn := ""                   -- una func di modulo
+  var str! modulo := ""               -- un modulo importato: il nome pieno
+  var str! scritto := ""              -- e com'e' scritto qui: geo, poi geo.base
+  var str! met := ""                  -- un metodo di ric
+  var any ric := nil
+  var bool! oscuro := false           -- met puo' anche essere un attributo: la classe non si e' letta
+  var any su := nil                   -- inherited: il corpo della base
+  var str! dentro := ""               -- inherited: la classe dov'e' scritto
+  var int! par := -1                  -- un contenitore ricevuto: quale parametro e'. Lo giudica chi chiama
+end
+class Trovato
+  var str! genere := ""               -- "attr", "cont", "met", "mio", "su", "fn", "val"
+  var any v := nil
+  var str! nome := ""
+  var any corpo := nil
+  var int! riga := 0
+  var str! dove := ""
+  var array[any]! arg := []           -- i valori passati, in ordine
+end
+class Corpo
+  var str! modulo := ""
+  var str! classe := ""               -- dove e' scritto; "" per una func di modulo
+  var str! nome := ""
+  var int! da := 0                    -- il primo pcode dopo il nome
+  var int! a := 0
+  var bool! astratto := false
+  var bool! puro := false
+  var bool! nativo := false
+  var bool! locale := false
+  var any ris := nil                  -- il tipo dichiarato
+end
+class Classe
+  var str! nome := ""
+  var int! da := 0
+  var int! a := 0
+  var dict[any]! attr := {}
+  var dict[any]! met := {}
+  var array[str]! eventi := []
+end
+class Modulo
+  var str! nome := ""
+  var dict[any]! nomi := {}
+  var dict[any]! func_ := {}
+  var array[any]! cod := []
+end
+class Sommario                        -- che cosa fa un corpo
+  var int! mio := 0                   -- 1 modifica this, 2 forse
+  var array[any]! trovati := []
+  var any ris := nil
+end
+var dict[any]! classi := {}
+var dict[any]! moduli := {}
+var dict[any]! sommari := {}
+const array[str]! MUTANO := ["Append", "Insert", "Remove", "Clear", "Sort"]
+-- l'effetto sulla pila di quello che non si guarda: quanti toglie, quanti mette
+var dict[any]! effetto := {}
+proc metti(int! via, int! su, array[str]! quali)
+  for each str! x in quali
+    effetto[x] := |via, su|
+  end
+end
+metti(2, 1, ["PLUS", "MINUS", "MULT", "FDIV", "MOD", "IDIV", "LT", "LE", "EQ", "GE", "GT", "NE", "IS"])
+metti(1, 1, ["UMINUS", "NOT", "NOMI", "PARMNAME", "GENERATOR_TYPE"])
+metti(3, 1, ["LT_LT", "LE_LT", "LT_LE", "LE_LE"])
+metti(0, 1, ["TRUE", "FALSE", "INT_CONST", "STR_CONST", "FLOAT_CONST", "DATE_CONST", "DATETIME_CONST", "TIME_CONST", "BUILTIN_MOD", "NAMEDPARM", "LOADREF"])
+metti(1, 0, ["ENDPARM_DEFAULT"])
+
+-- --- i valori ---
+
+func Val! val(array[str]! tipi)
+  result := Val()
+  result.tipi := tipi
+end
+func Val! boh()
+  result := Val()
+  result.ignoto := true
+end
+func Val! semplice()
+  result := val(["#"])
+  result.nuovo := true
+end
+func Val! contenitore(any el)
+  result := val(["#cont"])
+  result.el := el
+  result.nuovo := true
+end
+func Val! copia(any v)
+  result := Val()
+  result.tipi := [x for each str! x in v.tipi]
+  result.ignoto := v.ignoto
+  result.eTipo := v.eTipo
+  result.el := v.el
+  result.nuovo := v.nuovo
+  result.mio := v.mio
+  result.mioCont := v.mioCont
+  result.chi := [x for each str! x in v.chi]
+  result.fn := v.fn
+  result.modulo := v.modulo
+  result.scritto := v.scritto
+  result.met := v.met
+  result.ric := v.ric
+  result.su := v.su
+  result.dentro := v.dentro
+  result.oscuro := v.oscuro
+  result.par := v.par
+end
+func bool! nulla(any v)                       -- nil: va bene con tutto
+  result := v.tipi.Len = 0 and not v.ignoto and v.fn = "" and v.modulo = "" and v.met = "" and v.su = nil
+end
+func bool! eCont(any v)
+  result := fatti.ha(v.tipi, "#cont")
+end
+-- l'attributo di una classe che non si e' letta, usato come valore
+func Val! chiaro(any v)
+  result := copia(v)
+  if v.oscuro
+    result := boh()
+    result.chi := v.ric.tipi
+    result.nuovo := v.ric.nuovo
+    result.mioCont := v.ric.mio
+  end
+end
+-- puo' essere l'uno o l'altro
+func Val! unione(any a1, any b1, int! giri := 0)
+  var Val! a := chiaro(a1)
+  var Val! b := chiaro(b1)
+  if nulla(a) or a1 = b1
+    result := copia(b)
+  elseif nulla(b)
+    result := copia(a)
+  else
+    result := copia(a)
+    for each str! x in b.tipi with not fatti.ha(result.tipi, x)
+      result.tipi.Append(x)
+    end
+    result.ignoto := a.ignoto or b.ignoto or a.fn <> b.fn or a.met <> b.met or a.modulo <> b.modulo
+    result.nuovo := a.nuovo and b.nuovo
+    result.par := iif(a.par = b.par or b.nuovo, a.par, iif(a.nuovo, b.par, -1))
+    result.mio := a.mio and b.mio
+    result.mioCont := a.mioCont or b.mioCont
+    for each str! x in b.chi with not fatti.ha(result.chi, x)
+      result.chi.Append(x)
+    end
+    if a.el <> nil and b.el <> nil and giri < 4
+      result.el := unione(a.el, b.el, giri + 1)
+    elseif a.el = nil
+      result.el := b.el
+    end
+  end
+end
+-- un valore di questo tipo, che arriva da fuori
+func Val! delTipo(any t)
+  result := copia(t)
+  result.eTipo := false
+  result.nuovo := false
+end
+-- un valore messo in una variabile dichiarata di tipo t
+func Val! adatta(any v1, any t)
+  var Val! v := chiaro(v1)
+  result := copia(v)
+  if v.ignoto and not t.ignoto
+    result := delTipo(t)
+    result.chi := v.chi
+    result.mioCont := v.mioCont
+    result.nuovo := v.nuovo
+    result.par := v.par
+  elseif eCont(v) and (v.el = nil or iif(v.el = nil, true, v.el.ignoto)) and t.el <> nil
+    result.el := t.el
+  elseif nulla(v)
+    result := delTipo(t)
+    result.nuovo := true
+  end
+end
+-- un elemento: se e' a sua volta un contenitore e' dello stesso padrone
+func Val! elemento(any v1)
+  var Val! v := chiaro(v1)
+  result := boh()
+  if eCont(v) and v.el <> nil
+    result := delTipo(v.el)
+  end
+  if eCont(result) or result.ignoto
+    result.chi := v.chi
+    result.mioCont := v.mioCont
+    result.nuovo := v.nuovo and eCont(result)
+    result.par := v.par
+  end
+end
+
+-- --- i moduli ---
+
+proc prepara(str! nome)
+  if not moduli.Has(nome) and fatti.righe.Has(nome)
+    var Modulo! m := Modulo()
+    m.nome := nome
+    m.cod := fatti.righe[nome]
+    moduli[nome] := m
+    var any c := nil
+    var any k := nil
+    for each any t, int! i in m.cod
+      switch t[0]
+        case "CLASS", "GENERIC_CLASS"
+          c := Classe()
+          c.nome := nome + "." + t[1]
+          c.da := i + 1
+          classi[c.nome] := c
+          var Val! v := val([c.nome])
+          v.eTipo := true
+          m.nomi[t[1]] := v
+        case "ENDCLASS"
+          c.a := i
+          c := nil
+        case "FUNC", "PROC", "EVENT"
+          k := Corpo()
+          k.modulo := nome
+          k.nome := t[1]
+          k.da := i + 1
+          if c <> nil
+            k.classe := c.nome
+            if t[0] = "EVENT"
+              c.eventi.Append(t[1])
+            else
+              c.met[t[1]] := k
+            end
+          else
+            m.func_[t[1]] := k
+            var Val! v := Val()
+            v.fn := nome + "." + t[1]
+            m.nomi[t[1]] := v
+          end
+        case "PURE"
+          k.puro := true
+        case "NATIVE"
+          k.nativo := t[1] = "-"
+        case "LOCAL"
+          if k <> nil
+            k.locale := k.locale or fatti.ha(t, k.nome)
+          end
+        case "ENDFUNC", "ENDPROC", "ABSTRACT"
+          k.a := i
+          k.astratto := t[0] = "ABSTRACT"
+      end
+    end
+    esegui(m, nil, "", 0, m.cod.Len, {}, nil)
+  end
+end
+
+-- x in una classe o nelle sue basi: |"attr", tipo|, |"met", corpo|, |"evento", nil|, |"", nil| se non c'e', |"?", nil| se una base non si e' letta
+func any membro(str! classe, str! x, int! giri := 0)
+  result := |"", nil|
+  if not classi.Has(classe)
+    result := |"?", nil|
+    if fatti.noti.Has(classe) and giri < 30                     -- type G[A, B] Nome
+      if fatti.noti[classe].basi.Len > 0
+        result := membro(fatti.noti[classe].basi[0], x, giri + 1)
+      end
+    end
+  elseif classi[classe].attr.Has(x)
+    result := |"attr", classi[classe].attr[x]|
+  elseif classi[classe].met.Has(x)
+    result := |"met", classi[classe].met[x]|
+  elseif fatti.ha(classi[classe].eventi, x)
+    result := |"evento", nil|
+  elseif giri < 30
+    for each str! b in fatti.noti[classe].basi while result[0] = "" or result[0] = "?"
+      var any y := membro(b, x, giri + 1)
+      if y[0] <> ""
+        result := y
+      end
+    end
+  end
+end
+func bool! Conosciuta(str! c)
+  prepara(c.Left(iif(c.RAt(".") < 0, 0, c.RAt("."))))
+  result := classi.Has(c)
+end
+func bool! Sotto(str! a, str! b)
+  result := a = b or fatti.ha(fatti.Sopra(a), b)
+end
+
+-- --- un corpo ---
+
+-- ric.x, letto. Un contenitore resta di chi lo ha
+func Val! leggi(any ric, str! x)
+  result := boh()
+  if ric.modulo <> ""
+    prepara(ric.modulo)
+    if moduli.Has(ric.modulo)
+      if moduli[ric.modulo].nomi.Has(x)
+        result := copia(moduli[ric.modulo].nomi[x])
+      end
+    else                                                        -- un modulo che non si e' letto: una classe, o una func
+      result := val([ric.modulo + "." + x])
+      result.eTipo := true
+    end
+  elseif ric.oscuro
+    result := leggi(chiaro(ric), x)
+  elseif ric.eTipo
+    result := semplice()                                        -- C.colore
+  elseif eCont(ric) or ric.ignoto or ric.tipi.Len > 0
+    var any trovato := nil
+    for each str! c in ric.tipi with c.Left(1) <> "#"
+      var any y := membro(c, x)
+      var Val! v := boh()
+      if y[0] = "attr"
+        v := delTipo(y[1])
+        if eCont(v) or v.ignoto
+          v.chi := ric.tipi
+          v.mioCont := ric.mio
+          v.nuovo := ric.nuovo
+        end
+      elseif y[0] <> "" and y[0] <> "?" or membro(c, "get_" + x)[0] <> "met"
+        v := Val()
+        v.met := x
+        v.ric := ric
+        v.oscuro := y[0] = "" or y[0] = "?"
+      elseif membro(c, "get_" + x)[1].ris <> nil
+        v := delTipo(membro(c, "get_" + x)[1].ris)
+      end
+      trovato := iif(trovato = nil, v, unione(iif(trovato = nil, v, trovato), v))
+    end
+    if trovato <> nil and not ric.ignoto
+      result := trovato
+    elseif x = "Len"
+      result := semplice()
+    else
+      result := Val()
+      result.met := x
+      result.ric := ric
+    end
+  end
+end
+-- un nome scritto da solo
+func Val! nome(any m, any io, dict[any]! env, str! x)
+  result := boh()
+  var any y := iif(io = nil, nil, membro(iif(io = nil, "", io.tipi[0]), x))
+  if env.Has(x)
+    result := copia(env[x])
+  elseif iif(y = nil, false, y[0] <> "" and y[0] <> "?")
+    result := leggi(io, x)
+  elseif m.nomi.Has(x)
+    result := copia(m.nomi[x])
+  elseif fatti.ha(builtin.Dict, x)
+    result := semplice()
+  elseif iif(y = nil, false, y[0] = "?")                        -- di una base che non si e' letta
+    result := Val()
+    result.met := x
+    result.ric := io
+    result.oscuro := true
+  end
+end
+proc nota(any s, str! genere, any v, str! nome, int! riga, str! dove)
+  if s <> nil
+    var Trovato! t := Trovato()
+    t.genere := genere
+    t.v := v
+    t.nome := nome
+    t.riga := riga
+    t.dove := dove
+    s.trovati.Append(t)
+  end
+end
+proc cambiaContenitore(any s, any v, int! riga, str! dove)
+  if s <> nil and not v.nuovo
+    if v.mioCont
+      s.mio := 1
+    else
+      nota(s, "cont", v, "", riga, dove)
+    end
+  end
+end
+func Val! chiama(any s, any f, int! riga, str! dove, array[any]! arg := [])
+  var int! erano := iif(s = nil, 0, trovatiDi(s).Len)
+  result := chiamata(s, f, riga, dove)
+  for each any y, int! i in trovatiDi(s) with i >= erano
+    y.arg := arg
+  end
+end
+func array[any]! trovatiDi(any s)
+  result := []
+  if s <> nil
+    result := s.trovati
+  end
+end
+func Val! chiamata(any s, any f, int! riga, str! dove)
+  result := boh()
+  if f.eTipo
+    result := copia(f)
+    result.eTipo := false
+    result.nuovo := true
+  elseif f.dentro <> "" and f.su = nil                          -- di una base che non si e' letta
+    nota(s, "su", nil, f.met, riga, dove)
+  elseif f.su <> nil
+    if s <> nil
+      nota(s, "su", nil, f.su.nome, riga, dove)
+      s.trovati[s.trovati.Len - 1].corpo := f.su
+    end
+    result := iif(f.su.ris = nil, semplice(), delTipo(iif(f.su.ris = nil, boh(), f.su.ris)))
+  elseif f.fn <> ""
+    nota(s, "fn", nil, f.fn, riga, dove)
+    var str! q := f.fn.Left(f.fn.RAt("."))
+    prepara(q)
+    if moduli.Has(q)
+      result := risultato("", moduli[q].func_[f.fn.Substr(q.Len + 1)])
+    end
+  elseif f.met <> ""
+    var any r := f.ric
+    if r.mio
+      nota(s, "mio", r, f.met, riga, dove)
+    end
+    if eCont(r) and not r.ignoto and r.tipi.Len = 1
+      if fatti.ha(MUTANO, f.met)
+        cambiaContenitore(s, r, riga, dove)
+      end
+      if f.met = "Remove" or f.met = "Get"
+        result := elemento(r)
+        result.nuovo := false
+      elseif f.met = "Clone" or f.met = "Values" or f.met = "ToArray"
+        result := contenitore(r.el)
+      elseif f.met = "Keys"
+        result := contenitore(semplice())
+      elseif f.met = "Sort"
+        result := copia(r)
+      else
+        result := semplice()
+      end
+    elseif f.met = "Clone"
+      result := copia(r)
+      result.nuovo := true
+      result.mio := false
+    elseif f.met = "Print"
+      result := semplice()
+    else
+      if not r.mio and not r.nuovo and (r.ignoto or (exists str! c in r.tipi : c.Left(1) <> "#"))
+        nota(s, iif(f.met = "StoreAttr", "attr", "met"), r, f.met, riga, dove)
+      elseif r.mio and f.met = "StoreAttr" and s <> nil
+        s.mio := 1
+      end
+      if r.ignoto and fatti.ha(MUTANO, f.met)                   -- puo' anche essere un contenitore
+        cambiaContenitore(s, r, riga, dove)
+      end
+      var any v := nil
+      for each str! c in r.tipi with c.Left(1) <> "#" and not r.ignoto
+        var any y := membro(c, f.met)
+        var any z := iif(y[0] = "met", risultato(c, y[1]), boh())
+        v := iif(v = nil, z, unione(iif(v = nil, z, v), z))
+      end
+      result := iif(v = nil, iif(r.ignoto, boh(), semplice()), v)
+    end
+  elseif f.ignoto
+    nota(s, "val", f, "", riga, dove)
+  else
+    result := semplice()                                        -- un built-in
+  end
+end
+-- quello che da' una func: il tipo dichiarato, e dal corpo se e' cosa nuova e di chi e'
+func Val! risultato(str! classe, any k)
+  if k = nil or iif(k = nil, true, k.ris = nil)
+    result := semplice()
+  elseif k.astratto or k.nativo
+    result := delTipo(k.ris)
+  else
+    result := delTipo(k.ris)
+    var any s := sommario(classe, k)
+    if s.ris <> nil
+      result := adatta(s.ris, k.ris)
+      result.mio := false
+      if result.mioCont                                         -- un attributo di this, visto da fuori
+        result.chi := iif(classe = "", [], [classe])
+        result.mioCont := false
+      end
+    end
+  end
+end
+func Sommario! sommario(str! classe, any k)
+  var str! chiave := classe + "|" + k.modulo + "|" + k.classe + "|" + k.nome
+  if not sommari.Has(chiave)
+    var Sommario! vuoto := Sommario()
+    sommari[chiave] := vuoto                                    -- se si richiama da solo, il tipo dichiarato
+    var dict[any]! env := {}
+    var any io := nil
+    if classe <> ""
+      io := val([classe])
+      io.mio := true
+    end
+    if not k.astratto and not k.nativo
+      esegui(moduli[k.modulo], io, iif(k.classe = "", k.modulo, k.classe) + "." + k.nome, k.da, k.a, env, Sommario())         -- prima i tipi delle variabili
+      var Sommario! s := Sommario()
+      esegui(moduli[k.modulo], io, iif(k.classe = "", k.modulo, k.classe) + "." + k.nome, k.da, k.a, env, s)
+      vuoto.mio := s.mio
+      vuoto.trovati := s.trovati
+      vuoto.ris := s.ris
+    end
+  end
+  result := sommari[chiave]
+end
+
+func any cima(array[any]! p, int! sotto := 0)
+  result := iif(p.Len > sotto, p[iif(p.Len > sotto, p.Len - 1 - sotto, 0)], nil)
+  if p.Len <= sotto
+    result := boh()
+  end
+end
+proc togli(array[any]! p, int! n)
+  for int i := 1 to n
+    if p.Len > 0
+      p.Remove(p.Len - 1)
+    end
+  end
+end
+func array[int]! fila(int! n)
+  result := []
+  for int i := 0 to n - 1
+    result.Append(i)
+  end
+end
+func int! numero(array[str]! t, int! i := 1)
+  result := iif(t.Len > i, IntVal(iif(t.Len > i, t[iif(t.Len > i, i, 0)], ""), 0), 0)
+end
+-- io: this, nil fuori dalle classi. env: le variabili locali. s: dove si scrive quello che si trova; nil se si leggono solo i tipi
+proc esegui(any m, any io, str! dove, int! da, int! a, dict[any]! env, any s)
+  var array[any]! p := []
+  var dict[any]! salti := {}
+  var bool! morto := false
+  var int! riga := 0
+  var int! quanti := 0                                          -- i parametri visti
+  var any classe := nil                                         -- dentro il corpo di una classe
+  var array[any]! giri := []
+  var int! i := da
+  var bool! alModulo := s = nil and io = nil
+  while i < a
+    var array[str]! t := m.cod[i]
+    var str! x := iif(t.Len > 1, t[iif(t.Len > 1, 1, 0)], "")
+    i := i + 1
+    switch t[0]
+      case "LINE"
+        riga := numero(t)
+      case "LABEL"
+        if salti.Has(x)
+          var array[any]! q := salti[x]
+          if morto or q.Len <> p.Len
+            p := [y for each any y in q]
+          else
+            p := [unione(y, q[j]) for each any y, int! j in p]
+          end
+        end
+        morto := false
+      case "GOTO", "ENDTRY", "ENDCATCH"
+        if not salti.Has(x) and t[0] = "GOTO"
+          salti[x] := [y for each any y in p]
+        elseif t[0] = "GOTO"
+          if salti[x].Len = p.Len
+            salti[x] := [unione(y, salti[x][j]) for each any y, int! j in p]
+          end
+        end
+        morto := true
+      case "IF_FALSE", "IF_AND", "IF_OR", "CASE", "CASE_TYPE", "CASE_STATE", "FOR_TEST", "FOREACH_NEXT"
+        if t[0] <> "IF_AND" and t[0] <> "IF_OR" and t[0] <> "FOREACH_NEXT" and t[0] <> "CASE_STATE"
+          togli(p, 1)
+        end
+        salti[x] := [y for each any y in p]
+        if t[0] = "IF_AND" or t[0] = "IF_OR"
+          togli(p, 1)
+        end
+      case "TRY"
+        salti[t[2]] := [y for each any y in p]
+        salti[x] := [y for each any y in p]
+        salti[x].Append(semplice())
+      case "CATCH"
+        togli(p, 1)
+        salti[t[2]] := [y for each any y in p]
+        togli(p, 1)
+        env[x] := semplice()
+      case "FINALLY"
+        p.Append(semplice())
+      case "ENDFINALLY", "POP", "ASSERT", "PRE", "POST", "ASSUME", "INVARIANT", "PRINT", "PRINT_CONT", "RAISE", "YIELD", "OWN_WHEN", "STATE"
+        togli(p, iif(t[0] = "STATE", iif(x.Right(1) = ":", 2, 1), iif(numero(t) > 0, numero(t), iif(t[0] = "RAISE", 0, 1))))
+        morto := morto or t[0] = "RAISE"
+      case "NIL"
+        p.Append(Val())
+      case "THIS"
+        p.Append(iif(io = nil, boh(), io))
+      case "THISMODULE"
+        var Val! v := Val()
+        v.modulo := m.nome
+        p.Append(v)
+      case "INT_TYPE", "STR_TYPE", "BOOL_TYPE", "FLOAT_TYPE", "DATE_TYPE", "DATETIME_TYPE", "TIME_TYPE"
+        var Val! v := val(["#"])
+        v.eTipo := true
+        p.Append(v)
+      case "ANY_TYPE", "LOAD_PARTIPO"
+        var Val! v := boh()
+        v.eTipo := true
+        p.Append(v)
+      case "ARRAY_TYPE", "DICT_TYPE"
+        var Val! v := contenitore(cima(p))
+        v.eTipo := true
+        togli(p, 1)
+        p.Append(v)
+      case "OR_TYPE"
+        var Val! v := copia(cima(p))
+        for int j := 1 to numero(t) - 1
+          v := unione(v, cima(p, j))
+        end
+        v.eTipo := true
+        togli(p, numero(t))
+        p.Append(v)
+      case "TUPLE_TYPE", "FUNC_TYPE", "PROC_TYPE", "THREAD_TYPE"
+        togli(p, numero(t) + iif(t[0] = "FUNC_TYPE", 1, 0))
+        var Val! v := boh()
+        v.eTipo := true
+        p.Append(v)
+      case "NOT_TYPE", "NAMEDPARM", "RIBALTA", "PARMNAME", "ENDWITH"
+        if t[0] = "NAMEDPARM"
+          p.Append(semplice())
+        end
+      case "WITH_TYPE"                                          -- il predicato non si guarda
+        var int! dentro := 1
+        while dentro > 0 and i < a
+          dentro := dentro + iif(m.cod[i][0] = "WITH_TYPE", 1, iif(m.cod[i][0] = "ENDWITH", -1, 0))
+          i := i + 1
+        end
+      case "GENERIC_INST", "MULTISLICE"
+        var any b := cima(p, numero(t))
+        togli(p, numero(t) + 1)
+        p.Append(iif(b.eTipo or b.fn <> "", b, elemento(b)))
+      case "ARRAY", "DICT", "TUPLE"
+        var int! n := numero(t) * iif(t[0] = "DICT", 2, 1)
+        var any e := nil
+        for int j := 0 to n - 1
+          if t[0] <> "DICT" or j mod 2 = 0
+            e := iif(e = nil, cima(p, j), unione(iif(e = nil, cima(p, j), e), cima(p, j)))
+          end
+        end
+        togli(p, n)
+        p.Append(contenitore(e))
+      case "COMPR_APPEND"
+        var any e := cima(p)
+        togli(p, iif(x = "2", 2, 1))
+        var any c := cima(p, 1)
+        c.el := iif(c.el = nil, e, unione(iif(c.el = nil, e, c.el), e))
+      case "FOREACH_INIT"
+        var any c := cima(p, iif(x = "2", 1, 0))
+        var any c2 := cima(p)
+        togli(p, iif(x = "2", 2, 1))
+        p.Append(semplice())
+        giri.Append(|elemento(c), iif(x = "2", elemento(c2), semplice())|)
+      case "FOREACH_VAR", "FOREACH_KEY"
+        var any e := giri[giri.Len - 1][iif(t[0] = "FOREACH_VAR", 0, 1)]
+        env[x] := iif(env.Has(x), unione(env.Get(x, e), adatta(e, env.Get(x, e))), e)
+      case "FOR_TO", "FOR_DOWNTO"
+        togli(p, 1)
+      case "VAR", "BLOCK_VAR"
+        if classe <> nil
+          classe.attr[x] := cima(p)
+        elseif not env.Has(x)
+          env[x] := adatta(Val(), cima(p))
+        end
+        if alModulo and classe = nil
+          m.nomi[x] := delModulo(m, delTipo(cima(p)))
+        end
+      case "REDEF"
+        for each str! y, int! j in t with j > 0 and classe <> nil
+          classe.attr[y] := cima(p)
+        end
+        togli(p, 1)
+      case "VAR_STORE", "BLOCK_VAR_STORE"
+        var Val! v := adatta(cima(p), cima(p, 1))
+        togli(p, 1)
+        env[x] := iif(env.Has(x), unione(env.Get(x, v), v), v)
+        if alModulo
+          m.nomi[x] := delModulo(m, v)
+        end
+      case "EMPTY", "EMPTY_OF"
+        p.Append(semplice())
+      case "PARM", "PARM_REF", "PARM_VA", "PARM_VD", "PARM_DEFAULT", "PARM_REF_DEFAULT"
+        var Val! v := delTipo(cima(p, 0))
+        if t[0] = "PARM_VA" or t[0] = "PARM_VD"
+          v := contenitore(cima(p))
+        end
+        env[x] := v
+        v.nuovo := false
+        if eCont(v) or v.ignoto
+          v.par := quanti
+        end
+        quanti := quanti + 1
+        togli(p, 1)
+      case "LOAD", "LOAD_LOCAL", "LOAD_MODULE", "LOAD_REF_LOCAL"
+        p.Append(nome(m, io, env, x))
+      case "LOADREF"
+        p.Append(semplice())
+      case "LOAD_RESULT"
+        p.Append(iif(s = nil, boh(), iif(iif(s = nil, nil, s.ris) = nil, boh(), iif(s = nil, nil, s.ris))))
+      case "STORE_RESULT"
+        if s <> nil
+          s.ris := iif(s.ris = nil, cima(p), unione(iif(s.ris = nil, cima(p), s.ris), cima(p)))
+        end
+      case "LOAD_INHERITED"
+        var Val! v := Val()
+        v.met := t[2]
+        v.dentro := m.nome + "." + x
+        v.ric := iif(io = nil, boh(), io)
+        for each str! b in fatti.noti[m.nome + "." + x].basi while v.su = nil
+          v.su := iif(membro(b, t[2])[0] = "met", membro(b, t[2])[1], nil)
+        end
+        p.Append(v)
+      case "LOADX"
+        var any r := cima(p)
+        togli(p, 1)
+        var Val! v := Val()
+        if r.dentro <> ""                                          -- inherited.m
+          v := copia(r)
+          v.met := x
+          v.su := nil
+          for each str! b in fatti.noti[r.dentro].basi while v.su = nil
+            v.su := iif(membro(b, x)[0] = "met", membro(b, x)[1], nil)
+          end
+        elseif r.scritto <> "" and fatti.eModulo(fatti.noti[m.nome], r.scritto + "." + x)
+          v.scritto := r.scritto + "." + x
+          v.modulo := fatti.noti[m.nome].importa.Get(v.scritto, v.scritto)
+        else
+          v := leggi(r, x)
+        end
+        p.Append(v)
+      case "IMPORTID"
+        var Val! v := Val()
+        v.modulo := x
+        v.scritto := x
+        p.Append(v)
+      case "IMPORTIDX"
+        var Val! v := Val()
+        v.modulo := cima(p).modulo + "." + x
+        togli(p, 1)
+        p.Append(v)
+      case "IMPORT"
+        for int j := 0 to numero(t) - 1
+          var str! q := cima(p, j).modulo
+          prepara(fatti.Risolto(m.nome, q))
+          var Val! v := Val()
+          v.scritto := q.Left(iif(q.At(".") < 0, q.Len, q.At(".")))
+          v.modulo := fatti.noti[m.nome].importa.Get(v.scritto, v.scritto)
+          m.nomi[v.scritto] := v
+        end
+        togli(p, numero(t))
+      case "FROM"
+        var Val! q := copia(cima(p, numero(t)))
+        q.modulo := fatti.Risolto(m.nome, q.modulo)
+        prepara(q.modulo)
+        for int j := 0 to numero(t) - 1
+          m.nomi[cima(p, j).modulo] := leggi(q, cima(p, j).modulo)
+        end
+        togli(p, numero(t) + 1)
+      case "STORE", "STORE_LOCAL", "STORE_MODULE", "STORE_INIT", "STORE_REF_LOCAL"
+        if env.Has(x)
+          env[x] := unione(env[x], adatta(cima(p), env[x]))
+        elseif io <> nil and iif(io = nil, "", membro(iif(io = nil, "", io.tipi[0]), x)[0]) <> "" and not (m.nomi.Has(x) and membro(iif(io = nil, "", io.tipi[0]), x)[0] = "?")
+          if s <> nil
+            s.mio := 1
+          end
+        elseif m.nomi.Has(x)
+          nota(s, "attr", val([m.nome]), x, riga, dove)
+        end
+      case "STOREX"
+        var any r := chiaro(cima(p, 1))
+        var any v := cima(p)
+        togli(p, 2)
+        p.Append(v)
+        if r.mio
+          if s <> nil
+            s.mio := 1
+          end
+        elseif r.modulo <> ""
+          nota(s, "attr", val([r.modulo]), x, riga, dove)
+        elseif not r.nuovo
+          nota(s, "attr", r, x, riga, dove)
+        end
+      case "SLICE"
+        var any b := chiaro(cima(p, 1))
+        togli(p, 2)
+        if b.eTipo or b.fn <> ""
+          p.Append(b)
+        elseif eCont(b) or b.ignoto or fatti.ha(b.tipi, "#")
+          p.Append(iif(fatti.ha(b.tipi, "#") and not eCont(b), semplice(), elemento(b)))
+        else
+          p.Append(chiama(s, leggi(b, "Slice"), riga, dove))
+        end
+      case "STORESLICE", "MULTISTORESLICE"
+        var int! n := iif(t[0] = "STORESLICE", 1, numero(t))
+        var any b := chiaro(cima(p, n + 1))
+        var any v := cima(p)
+        togli(p, n + 2)
+        p.Append(v)
+        if eCont(b) or b.ignoto
+          if t[0] = "MULTISTORESLICE" and eCont(b)
+            b := elemento(b)
+          end
+          cambiaContenitore(s, b, riga, dove)
+        end
+        if not eCont(b)
+          chiama(s, leggi(b, iif(t[0] = "STORESLICE", "Storeslice", "Multistoreslice")), riga, dove)
+        end
+      case "CALL", "START"
+        var int! n := numero(t) + iif(t[0] = "START" and (x.At("M") >= 0 or x.At("C") >= 0), 1, 0)
+        var any f := cima(p, n)
+        var array[any]! arg := [cima(p, n - 1 - j) for each int! j in fila(n)]
+        togli(p, n + 1)
+        p.Append(chiama(s, f, riga, dove, iif(x.At("N") >= 0 or x.At("S") >= 0, [], arg)))
+        if t[0] = "START"                                       -- il risultato lo da' Result
+          togli(p, 1)
+          p.Append(boh())
+        end
+      case "CLASS", "GENERIC_CLASS"
+        classe := classi[m.nome + "." + x]
+        p := []
+      case "INHERIT", "IMPLEMENTS", "IMPLEMENTS_FUNC"
+        togli(p, numero(t))
+      case "ENDCLASS"
+        classe := nil
+        p := []
+      case "TYPEDECL"
+        m.nomi[x] := cima(p)
+        togli(p, 1)
+      case "FUNC", "PROC", "EVENT"                               -- i corpi si guardano uno alla volta, quando servono
+        var any k := nil
+        if t[0] <> "EVENT"
+          k := corpoDi(m, classe, x)
+        end
+        if t[0] = "FUNC" and k <> nil
+          k.ris := cima(p)
+        end
+        p := []
+        while m.cod[i][0] <> "ENDFUNC" and m.cod[i][0] <> "ENDPROC" and m.cod[i][0] <> "ABSTRACT"
+          i := i + 1
+        end
+        i := i + 1
+      case "TEST"
+        while not (m.cod[i][0] = "LABEL" and m.cod[i][iif(m.cod[i].Len > 1, 1, 0)] = t[2])
+          i := i + 1
+        end
+      else
+        if effetto.Has(t[0])
+          togli(p, effetto[t[0]][0])
+          for int j := 1 to effetto[t[0]][1]
+            p.Append(semplice())
+          end
+        end
+    end
+  end
+end
+func any corpoDi(any m, any classe, str! x)
+  if classe = nil
+    result := m.func_.Get(x)
+  else
+    result := classe.met.Get(x)
+  end
+end
+-- una variabile di modulo: il suo contenitore e' del modulo
+func Val! delModulo(any m, Val! v)
+  result := copia(v)
+  result.nuovo := false
+  if eCont(v) or v.ignoto
+    result.chi := [m.nome]
+  end
+end
+
+-- --- le risposte: 0 no, 1 si', 2 non si capisce ---
+
+-- le classi lette di cui puo' essere un oggetto dichiarato t, fra quelle di bs. bs vuoto: qualunque
+func array[str]! possibili(str! t, array[str]! bs)
+  result := [d for each str! d in classi.Keys() with Sotto(d, t) and (bs.Len = 0 or (exists str! b in bs : Sotto(d, b)))]
+end
+-- un oggetto dichiarato t puo' essere un b?
+func int! puoEssere(str! t, array[str]! bs)
+  result := 0
+  if t.Left(1) <> "#"
+    if bs.Len = 0
+      result := iif(classi.Has(t), 1, 0)
+    elseif exists str! b in bs : Sotto(t, b) or Sotto(b, t)
+      result := 1
+    elseif possibili(t, bs).Len > 0
+      result := 1
+    elseif not fatti.noti.Has(t) and (exists str! b in bs : exists str! y in fatti.Sopra(b) : not fatti.noti.Has(y) and y.Left(y.RAt(".") + 1) = t.Left(t.RAt(".") + 1))
+      result := 2                                               -- tutti e due vengono da una libreria che non si e' letta
+    end
+  end
+end
+func int! peggio(int! a, int! b) pure                            -- un si' vale piu' di un dubbio
+  result := iif(a = 1 or b = 1, 1, Max(a, b))
+end
+func bool! simili(any x, any y)
+  result := x = nil or y = nil
+  if not result
+    result := x.ignoto or y.ignoto or (exists str! p in x.tipi : exists str! q in y.tipi : p = q or p.Left(1) <> "#" and q.Left(1) <> "#" and (Sotto(p, q) or Sotto(q, p)))
+  end
+end
+-- fra i contenitori di un b, ce n'e' uno fatto come v?
+func bool! haContenitore(array[str]! bs, any v)
+  result := exists str! d in classi.Keys() : (exists str! b in bs : Sotto(d, b)) and (exists any x in classi[d].attr : eCont(x) and simili(x.el, v.el))
+end
+func int! esito(any f, array[str]! bs, array[str]! visti)
+  result := 0
+  switch f.genere
+    case "attr"
+      for each str! t in f.v.tipi
+        result := peggio(result, puoEssere(t, bs))
+      end
+      if f.v.ignoto and bs.Len > 0 and (f.nome = "StoreAttr" or (exists str! d in classi.Keys() : (exists str! b in bs : Sotto(d, b)) and membro(d, f.nome)[0] = "attr"))
+        result := peggio(result, 2)
+      end
+    case "cont"
+      for each str! t in f.v.chi
+        result := peggio(result, puoEssere(t, bs))
+      end
+      if f.v.chi.Len = 0 and not f.v.nuovo and not f.v.mioCont and bs.Len > 0 and haContenitore(bs, f.v)
+        result := peggio(result, 2)
+      end
+    case "met"
+      for each str! t in iif(f.v.ignoto, [""], f.v.tipi)
+        var array[str]! chi := []
+        if t = ""                                               -- di chi e' non si sa: conta solo se un b ha quel metodo
+          chi := [d for each str! d in classi.Keys() with bs.Len > 0 and (exists str! b in bs : Sotto(d, b))]
+        elseif t.Left(1) <> "#"
+          chi := possibili(t, bs)
+        end
+        var bool! visto := false
+        var bool! astratto := false
+        for each str! d in chi
+          var any y := membro(d, f.nome)
+          if y[0] = "met"
+            if y[1].astratto
+              astratto := astratto or not y[1].puro
+            else
+              visto := true
+              var int! e := muta(d, y[1], bs, visti, f.arg)
+              result := peggio(result, iif(t = "" and e = 1, 2, e))
+            end
+          elseif (y[0] = "?" or y[0] = "") and t <> ""
+            result := peggio(result, 2)                          -- di una base non letta, o delegato
+          end
+        end
+        if astratto and not visto
+          result := peggio(result, 2)
+        end
+        if t <> "" and chi.Len = 0 and puoEssere(t, bs) = 2
+          result := peggio(result, 2)
+        end
+      end
+    case "mio"                                                  -- i metodi di chi si guarda sono gia' nell'elenco: qui solo quello che ricevono
+      for each str! d in f.v.tipi with d.Left(1) <> "#"
+        if membro(d, f.nome)[0] = "met"
+          result := peggio(result, coiParametri(d, membro(d, f.nome)[1], bs, visti, f.arg))
+        end
+      end
+    case "fn"
+      var str! q := f.nome.Left(f.nome.RAt("."))
+      if moduli.Has(q)
+        result := tocca("", moduli[q].func_[f.nome.Substr(q.Len + 1)], bs, visti, f.arg)
+      end
+    case "val"
+      result := iif(bs.Len > 0, 2, 0)                            -- una func in una variabile
+  end
+end
+-- un contenitore ricevuto come parametro e' quello che ha passato chi chiama
+func any passato(any f, any arg)
+  result := f
+  if f.genere = "cont" and f.v.par >= 0 and arg <> nil
+    result := Trovato()
+    result.genere := "cont"
+    result.v := boh()
+    for each any y, int! i in arg with i = f.v.par
+      result.v := y
+    end
+  elseif f.arg.Len > 0 and arg <> nil                           -- e lo passa a sua volta
+    result := Trovato()
+    result.genere := f.genere
+    result.v := f.v
+    result.nome := f.nome
+    result.corpo := f.corpo
+    for each any y in f.arg
+      var any z := y
+      for each any w, int! i in arg with i = y.par
+        z := w
+      end
+      result.arg.Append(z)
+    end
+  end
+end
+func int! coiParametri(str! d, any k, array[str]! bs, array[str]! visti, any arg)
+  result := 0
+  var str! chiave := "p|" + d + "|" + k.modulo + "|" + k.classe + "|" + k.nome
+  if arg.Len > 0 and not fatti.ha(visti, chiave)
+    visti.Append(chiave)
+    for each any f in sommario(d, k).trovati while result <> 1
+      if f.genere = "cont" and f.v.par >= 0 or f.genere = "mio"
+        result := peggio(result, esito(passato(f, arg), bs, visti))
+      end
+    end
+  end
+end
+-- quello che un corpo fa agli altri
+func int! tocca(str! classe, any k, array[str]! bs, array[str]! visti, any arg := nil)
+  result := 0
+  var str! chiave := "t|" + classe + "|" + k.modulo + "|" + k.classe + "|" + k.nome
+  if not fatti.ha(visti, chiave)
+    visti.Append(chiave)
+    for each any f in sommario(classe, k).trovati while result <> 1
+      result := peggio(result, esito(passato(f, arg), bs, visti))
+    end
+  end
+end
+-- un metodo chiamato su un d, che e' uno dei bs: modifica d? O un altro dei bs? Se cambia altro ancora, e' un dubbio
+func int! muta(str! d, any k, array[str]! bs, array[str]! visti, any arg := nil)
+  result := 0
+  var str! chiave := "m|" + d + "|" + k.modulo + "|" + k.classe + "|" + k.nome
+  if not fatti.ha(visti, chiave)
+    visti.Append(chiave)
+    var any s := sommario(d, k)
+    result := iif(k.nativo and not k.puro, 2, s.mio)
+    for each any g in s.trovati while result <> 1
+      var any f := passato(g, arg)
+      switch f.genere
+        case "mio"
+          var any y := membro(d, f.nome)
+          if y[0] = "met"
+            result := peggio(result, iif(y[1].astratto, iif(y[1].puro, 0, 2), muta(d, y[1], bs, visti, f.arg)))
+          elseif y[0] = "?"
+            result := peggio(result, 2)
+          end
+        case "su"
+          result := peggio(result, iif(f.corpo = nil, 2, sopra(d, f, bs, visti)))
+        else
+          result := peggio(result, esito(f, bs, visti))
+          if result = 0 and bs.Len > 0 and esito(f, [], ["in cerca"]) = 1
+            result := 2
+          end
+      end
+    end
+  end
+end
+
+func int! sopra(str! d, any f, array[str]! bs, array[str]! visti)
+  result := 2
+  if f.corpo <> nil
+    result := muta(d, f.corpo, bs, visti, f.arg)
+  end
+end
+
+func str! detto(any f)
+  switch f.genere
+    case "attr"
+      result := iif(f.nome = "StoreAttr", "scrive un attributo di ", "scrive " + f.nome + " di ") + iif(f.v.tipi.Len = 0, "qualcosa", primo(f.v.tipi))
+    case "cont"
+      result := "cambia un contenitore" + iif(f.v.chi.Len = 0, ", non si sa di chi", " di " + primo(f.v.chi))
+    case "met"
+      result := "chiama " + f.nome + " di " + iif(f.v.ignoto, "qualcosa", primo(f.v.tipi))
+    case "fn"
+      result := "chiama " + f.nome
+    else
+      result := "chiama una func che sta in una variabile"
+  end
+  result := f.dove + " (riga " + Str(f.riga) + ") " + result
+end
+func str! primo(array[str]! a)
+  result := iif(a.Len > 0, a[0], "qualcosa")
+end
+-- a, una classe o un modulo, modifica un b? |esito, che cosa l'ha deciso|
+func any Modifica(str! a, array[str]! bs)
+  var array[any]! corpi := []
+  if fatti.righe.Has(a)                                         -- un modulo
+    prepara(a)
+  else
+    prepara(a.Left(iif(a.RAt(".") < 0, 0, a.RAt("."))))
+  end
+  if moduli.Has(a)
+    for each any k in moduli[a].func_
+      corpi.Append(|"", k|)
+    end
+    var Corpo! tutto := Corpo()                                 -- e quello che sta fuori dalle func
+    tutto.modulo := a
+    tutto.a := moduli[a].cod.Len
+    corpi.Append(|"", tutto|)
+  elseif classi.Has(a)
+    var array[str]! da := [a]                                   -- anche quelli delle basi
+    for each str! x in fatti.Sopra(a) with classi.Has(x)
+      da.Append(x)
+    end
+    for each str! x in da
+      for each str! n in classi[x].met.Keys()
+        corpi.Append(|a, classi[x].met[n]|)
+      end
+    end
+  end
+  var array[str]! si := []
+  var array[str]! forse := []
+  for each any c in corpi
+    for each any f in sommario(c[0], c[1]).trovati
+      var int! e := iif(c[1].locale and f.genere = "cont" and iif(f.genere = "cont", f.v.par, -1) >= 0, 0, esito(f, bs, []))
+      if e = 1 and not fatti.ha(si, detto(f))
+        si.Append(detto(f))
+      elseif e = 2 and not fatti.ha(forse, detto(f))
+        forse.Append(detto(f))
+      end
+    end
+  end
+  result := |iif(si.Len > 0, 1, iif(forse.Len > 0, 2, 0)), iif(si.Len > 0, si, forse)|
+end
