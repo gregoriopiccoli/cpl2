@@ -1615,6 +1615,7 @@ moduli che `verify` non legge non si vedono.
 chiamare qualunque metodo degli oggetti registrati. Dopo, `verify` non sa più niente delle variabili dei moduli, degli attributi, dei contenitori e dei
 file; le variabili locali che tengono un numero o una stringa restano. Lo stesso vale per `modifies`: `proc p() modifies nil` con una `ipc.Serve` dentro è `not proved`. Il risultato
 di una chiamata su un `Proxy` è un valore qualunque, e i suoi argomenti non si controllano: `verify` non sa quale classe c'è dall'altra parte.
+Con `multithread` o `threads` `Register` ha l'obbligo `pre of ipc.Register`: `threads` almeno 1 e l'oggetto `const`.
 `Register` e `Object` possono dare `nil`: `var ipc.Proxy! c := ipc.Object("conto")` è `type of c not proved`.
 
 ### 5.5 Che cosa conosce dei valori

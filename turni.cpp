@@ -532,6 +532,7 @@ public:
 	int pc=0;
 	int64_t posti=0;
 	bool diretto=false;                                    // argomenti da legare come in una chiamata: niente testa
+	std::function<void()> fai;                             // una chiamata ipc (change ipc-multithread)
 	// lanciato da un corpo tradotto: la func C++ e i suoi argomenti (change start-max-veloce)
 	cpl2_body corpo=nullptr;
 	vector<cpl2_value> valori;
@@ -1290,16 +1291,17 @@ static void corpoDelPool(filo* me){
   esceEsclusivo();
   do {
 	threadObj* t=me->t;
-	const bool conta=!me->occupa;
+	const bool conta=!me->occupa && !t->lav->fai;             // le chiamate ipc non fanno chiudere posti
 	const auto inizio=std::chrono::steady_clock::now();
 	me->in.reset(new interp(t->lav->da->modulo,t->lav->da));
 	interpCorrente=me->in.get();
 	postoStart q;
-	if (t->lav->corpo==nullptr) preparaLavoro(*me->in,q,t);
+	if (t->lav->corpo==nullptr && !t->lav->fai) preparaLavoro(*me->in,q,t);
 	std::exception_ptr e;
 	try {
 	  dopoIlTurno(me);
 	  if (t->lav->corpo!=nullptr) eseguiCorpo(t,t->lav->da->nome);
+	  else if (t->lav->fai) t->lav->fai();
 	  else {
 		t->func->call(me->in->sp,*me->in);
 		t->risultato=me->in->stack[0];
@@ -1443,6 +1445,18 @@ static void* avviaDaCpp(int64_t massimi,cpl2_body corpo,int32_t n,const cpl2_val
   try {partito=lancia(t,massimi);} catch (...) {t->lav.reset();t->unlock();t->unlock();throw;}
   if (!partito) {t->lav.reset();t->unlock();t->unlock();return nullptr;}
   return t;
+}
+// ipc.cpp: una chiamata da fuori. Nessuno aspetta il thread: la risposta la da' fai
+static bool lanciaIpc(obj* server,obj* oggetto,std::function<void()> fai){
+  threadObj* t=threadPerCpp();                             // bloccato finche' non ha finito
+  t->lav.reset(new threadObj::lavoro);
+  t->lav->da=interpCorrente->prg;t->lav->pcDa=interpCorrente->pc;
+  t->lav->argomenti={server,oggetto};
+  t->lav->fai=std::move(fai);
+  if (lancia(t,INT64_MAX)) return true;
+  t->lav.reset();
+  t->unlock();
+  return false;
 }
 // nel thread nuovo, il corpo C++ con i suoi contratti
 static void eseguiCorpo(threadObj* t,const string& modulo){
@@ -2181,8 +2195,8 @@ __attribute__((noinline)) static void variabileDiClasse(const classObj* c,int in
 // quello che si puo' fare solo nel principale (D14)
 __attribute__((noinline)) static void soloPrincipale(const string& modulo,const string& nome,bool pura){
   if (pura) return;
-  for (const char* m:{"term","ipc","Server","timer"}) if (modulo==m)
-	throw domain_error(nome+": only the main thread can use "+(m[0]=='S'?"ipc":m[0]=='t' && m[1]=='i'?"time.Timer":m));
+  for (const char* m:{"term","ipc","timer"}) if (modulo==m)
+	throw domain_error(nome+": only the main thread can use "+(m[0]=='t' && m[1]=='i'?"time.Timer":m));
 }
 
 // --- la fine del programma ---

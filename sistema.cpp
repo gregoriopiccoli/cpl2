@@ -1032,7 +1032,7 @@ static void argomento(const string& a,string& riga){
   riga+='"';
 }
 int64_t motore::lancia(const lancio& l){
-  for (auto& [pid,f]:figli) if (!f.finito && WaitForSingleObject(f.h,0)==WAIT_OBJECT_0) registra(f);
+  for (auto& [pid,f]:figli) if (!f.finito && !f.atteso && WaitForSingleObject(f.h,0)==WAIT_OBJECT_0) registra(f);
   intptr_t suoi[3]={-1,-1,-1};
   const capo* capi[3]={&l.input,&l.output,&l.error};
   std::shared_ptr<gruppo> g;
@@ -1126,7 +1126,11 @@ esito aspetta(int64_t pid,int64_t ms,int& codice){
 	bool letto=motore::svuota(f.g.get(),nullptr);
 	int64_t m=letto?0:attesa;
 	if (scadenza>=0) m=std::min(m,std::max<int64_t>(0,scadenza-adesso()));
-	if (::attesa::aFette(m,[&](int x){return WaitForSingleObject(f.h,(DWORD)x)==WAIT_OBJECT_0?1:0;})) {registra(f);break;}
+	// senza il lucchetto: chi lo tenesse aspettando fermerebbe per sempre gli altri thread che lanciano programmi. f e f.h
+	// restano buoni, perche' f e' atteso: lancia non lo registra e nessun altro lo toglie
+	bool uscito;
+	{senzaLucchetto s;uscito=::attesa::aFette(m,[&](int x){return WaitForSingleObject(f.h,(DWORD)x)==WAIT_OBJECT_0?1:0;})!=0;}
+	if (uscito) {registra(f);break;}
 	if (scadenza>=0 && adesso()>=scadenza) {errore="timed out";return FINITO;}
 	attesa=letto?1:std::min<int64_t>(attesa*2,20);
   }

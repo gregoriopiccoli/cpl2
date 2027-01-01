@@ -48,4 +48,22 @@ nil
 base
 0 []
 fine
+1 223: Register: with multithread the object must be const
+2 225: Register: with multithread the object must be const
+3 227: Register: threads must be at least 1
+4 229: Register: threads needs multithread
+5 231: Register: 5 is not an instance of a class
+6 <ipc.Server coda>
+7 <ipc.Server coda>
+8 <ipc.Server coda>
+[]
+300 [[|1,2|,[0]],coda]
+1 262: fondi insufficienti true
+2 264: pre: troppo poco false
+3 266: 'normale' is not shared: a thread cannot use it false
+4 268: Serve: only the main thread can use ipc false
+5 270: Object: only the main thread can use ipc false
+<ipc.Server coda closed>
+0 [] <ipc.Server coda closed>
+ipc: coda: the server is closed
 Done del conto

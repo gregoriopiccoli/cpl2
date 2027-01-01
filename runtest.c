@@ -377,6 +377,18 @@ static char* leggiFile(const char* p,size_t* dim){
 	return buf;
 }
 
+#ifdef _WIN32
+// su Windows lo standard output e' in modo testo: ogni \n scritto dal programma arriva nel file come \r\n. Qui si
+// torna a quello che ha scritto, togliendo un solo \r davanti a ogni \n: un \r\n stampato dal programma resta tale
+static void annullaModoTesto(char* b,size_t* dim){
+	size_t i,n=0;
+	for (i=0;i<*dim;i++)
+		if (!(b[i]=='\r'&&i+1<*dim&&b[i+1]=='\n')) b[n++]=b[i];
+	b[n]='\0';
+	*dim=n;
+}
+#endif
+
 // prossima riga del buffer: *da e' l'inizio della riga, la lunghezza restituita
 // esclude il ritorno a capo e *da avanza oltre di esso; 0 con *da>=dim significa
 // fine file
@@ -427,6 +439,9 @@ static void mostraDifferenza(const char* atteso,size_t na,const char* ottenuto,s
 // rende il test fallito e il giro continua con gli altri (requisito "Isolamento
 // ed esito di ogni test")
 static void confrontaUscita(rapporto* rap,const char* nome,const char* atteso,const char* catturato);
+#ifdef _WIN32
+static int soloUnix(const char* src);
+#endif
 
 static void eseguiTest(const char* dirTest,const char* appoggio,const char* nome,int soloCompilazione,rapporto* rap){
 	char src[PERCORSO],dst[PERCORSO],catturato[PERCORSO],atteso[PERCORSO];
@@ -465,6 +480,14 @@ static void eseguiTest(const char* dirTest,const char* appoggio,const char* nome
 		fprintf(stderr,"PASSED %s\n",nome);
 		return;
 	}
+
+#ifdef _WIN32
+	if (soloUnix(src)){
+		rap->superati++;
+		fprintf(stderr,"PASSED %s (compiled only: it needs Unix)\n",nome);
+		return;
+	}
+#endif
 
 	// esecuzione con ./cpl2 in modalita' normale e senza nessuna opzione
 	// di misura (D4): la tabella di nanobench non entra mai nel confronto. Il
@@ -507,12 +530,28 @@ static void eseguiTest(const char* dirTest,const char* appoggio,const char* nome
 	confrontaUscita(rap,nome,atteso,catturato);
 }
 
+#ifdef _WIN32
+// un test che usa comandi, segnali o messaggi di Unix lo dice nella prima riga del sorgente: su Windows si compila
+// soltanto
+static int soloUnix(const char* src){
+	static const char segno[]="-- runtest: unix";
+	char b[sizeof segno];
+	size_t n=0;
+	FILE* f=fopen(src,"rb");
+	if (f!=NULL) {n=fread(b,1,sizeof segno-1,f);fclose(f);}
+	return n==sizeof segno-1&&memcmp(b,segno,n)==0;
+}
+#endif
+
 // il risultato catturato confrontato byte per byte con il .out atteso
 static void confrontaUscita(rapporto* rap,const char* nome,const char* atteso,const char* catturato){
 	{
 		size_t na=0,nb=0;
 		char* a=leggiFile(atteso,&na);
 		char* b=leggiFile(catturato,&nb);
+#ifdef _WIN32
+		if (b!=NULL) annullaModoTesto(b,&nb);
+#endif
 		if (a==NULL||b==NULL){
 			fallito(rap,nome,"cannot read the .out or the captured output");
 		}else if (na==nb&&memcmp(a,b,na)==0){

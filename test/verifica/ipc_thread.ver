@@ -1,0 +1,24 @@
+ipc_thread:7: class Conto proved
+ipc_thread:11: pre of ipc.Register proved
+ipc_thread:13: pre of ipc.Register proved
+ipc_thread:20: pre of ipc.Register refuted
+ipc_thread:23: pre of ipc.Register refuted
+ipc_thread:26: pre of ipc.Register refuted
+  counterexample: c = <other value>
+ipc_thread:29: pre of ipc.Register refuted
+  counterexample: c = <other value>
+ipc_thread:32: pre of ipc.Register not proved
+  possible counterexample: x = <other value>
+ipc_thread:35: pre of ipc.Register not proved
+  possible counterexample: v = <other value>
+ipc_thread:38: pre of ipc.Register refuted
+  counterexample: n = 0, c = <other value>
+ipc_thread:42: pre of ipc.Register proved
+ipc_thread:45: operand proved
+ipc_thread:46: argument multithread of ipc.Register proved
+ipc_thread:46: argument threads of ipc.Register proved
+ipc_thread:46: pre of ipc.Register proved
+ipc_thread:49: argument multithread of ipc.Register proved
+ipc_thread:49: pre of ipc.Register refuted
+  counterexample: b = true
+verify: 9 proved, 6 refuted, 2 not proved

@@ -1,0 +1,90 @@
+-- il modulo nativo os su ogni sistema: niente messaggi del sistema, che hanno la sua lingua, e comandi di sh e di cmd.exe.
+-- Il resto e' in os_mod.cpl, che gira solo su Unix
+import os, file
+const bool! UNIX := os.SystemInfo()["platform"] = os.PLATFORM_UNIX
+const str! COPIA := iif(UNIX, "cat", "findstr " + Chr(34) + "^" + Chr(34))
+func str leggi(str! nome)
+  var file.File! f := file.File()
+  f.Open(nome)
+  result := f.ReadAll()
+  f.Close()
+end
+proc scrivi(str! nome, str! testo)
+  var file.File! f := file.File()
+  f.Open(nome, "w")
+  f.Write(testo, false)
+  f.Close()
+end
+
+? "-- file e cartelle"
+? os.Md("osp"), " ", os.Md("osp"), " ", os.Error() <> "", " ", os.Cd("osp"), " ", os.Exist("a.txt")
+scrivi("a.txt", "uno")
+? os.Copy("a.txt", "b.txt"), " ", leggi("b.txt"), " ", os.Copy("manca", "b.txt"), " ", os.Error() <> "", " ", leggi("b.txt")
+? os.Move("b.txt", "c.txt"), " ", os.Exist("b.txt"), " ", leggi("c.txt"), " ", os.Rename("c.txt", "d.txt"), " ", os.Exist("d.txt")
+? os.ReadOnly("d.txt"), " ", os.ReadOnly("d.txt", true), " ", os.ReadOnly("d.txt"), " ", os.ReadOnly("d.txt", false), " ", os.ReadOnly("d.txt")
+? os.Md("sub"), " ", os.Md("sub/altra"), " ", os.IsDir("sub"), " ", os.IsDir("a.txt"), " ", os.Dir("*.txt"), " ", os.DirCount("./", recursive := true)
+? os.Rd("sub"), " ", os.Rd("sub/altra"), " ", os.Rd("sub"), " ", os.Delete("d.txt"), " ", os.Delete("d.txt")
+? file.Path("a/b.c") = "a" + os.SLASH, " ", file.Name("a/b.c"), " ", file.Ext("a/b.c")
+? file.SetTime("a.txt", #2026-07-01 10:20:30#), " ", file.Time("a.txt")
+? file.SetTime("a.txt", #2026-01-15 05:06:07#, true), " ", file.Time("a.txt", utc := true)
+
+? "-- programmi"
+? os.Exec("exit 3", wait := true), " ", os.Exec(["manca-davvero"], wait := true), " ", os.Error() <> ""
+? os.Exec("exit 0", dir := "manca", wait := true), " ", os.Error() <> ""
+var int! pid := os.Exec("exit 4")
+? os.Wait(pid), " ", os.Wait(pid), " ", os.Error() = "process " + Str(pid) + ": not started by Exec, or already waited for"
+
+? "-- canali"
+var file.Pipe! p := file.Pipe(), q := file.Pipe(), e := file.Pipe()
+? os.Exec("echo uno&& echo due", wait := true, output := p), " ", p, " ", p.Read(), " ", p.Read(), " ", p.Eof()
+p.Close()
+os.Exec("echo fuori&& echo errore>&2", wait := true, output := p, error := q)
+? p.Read(), " ", q.Read(), " ", p.Eof(), " ", q.Eof()
+p.Close()
+q.Close()
+-- un programma in attesa di input: il tempo scade, poi l'input finisce
+pid := os.Exec(COPIA, input := p, output := q)
+? os.Wait(pid, 20), " ", os.Error()
+p.Write("solo")                                        -- con il suo a capo: senza, findstr su Windows non finisce
+p.Close()
+? q.Read(), " ", q.Eof(), " ", os.Wait(pid, 20000)
+q.Close()
+-- piu' di quello che tiene un canale, nei due versi
+os.Exec(COPIA, input := p, output := q)
+for int i := 1 to 5000
+  p.Write("una riga lunga abbastanza da riempire il canale " + Str(i))
+end
+p.Close()
+var int! righe := 0
+var str ultima
+while not q.Eof()
+  ultima := q.Read()
+  righe := righe + 1
+end
+? righe, " ", ultima.Right(5)
+q.Close()
+-- una catena
+os.Exec("echo b&& echo a", output := p)
+? os.Exec("sort", wait := true, input := p, output := q), " ", p.Closed, " ", q.Read(), " ", q.Read(), " ", q.Eof()
+q.Close()
+-- i File usati direttamente
+var file.File! f := file.File()
+f.Open("u.txt", "w")
+f.WriteLine("uno")
+os.Exec("echo due", wait := true, output := f)
+f.WriteLine("tre")
+f.Close()
+f.Open("u.txt")
+? f.Read(), " ", f.Read(), " ", f.Read(), " ", f.Eof()
+f.Close()
+-- chi scrive a un programma finito
+pid := os.Exec("exit 0", input := p)
+os.Wait(pid)
+try
+  p.Write("x")
+  ? "NON FALLITO"
+catch (error err)
+  ? err.Message(), " ", p
+end
+p.Close()
+os.Cd("..")

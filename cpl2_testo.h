@@ -18,6 +18,7 @@ namespace cpl2 { namespace testo {
 // un float: la forma piu' corta che riletta da' lo stesso double; senza punto ne' esponente si
 // aggiunge .0, cosi' non si confonde mai con un intero (2.0 e non 2)
 inline std::string daFloat(double x){
+  if (x!=x) return "nan";                                 // senza segno: quello di 0.0/0.0 dipende dal processore
   char buf[64];
   auto [fine,ec]=std::to_chars(buf,buf+sizeof(buf),x);
   std::string r(buf,fine);

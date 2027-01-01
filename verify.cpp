@@ -1015,7 +1015,7 @@ static const char* const testiFirme[]={
   "func str socket.GetHost()",
   "func str socket.GetHostByName(str! name)",
   "func str socket.GetHostByAddr(str! addr)",
-  "func Server ipc.Register(str! name, any! obj, str! group:=\"\")",
+  "func Server ipc.Register(str! name, any! obj, str! group:=\"\", bool multithread, int threads)",
   "func Proxy ipc.Object(str! name, str server, int! timeout:=0)",
   "func array[str] ipc.Servers(str server, str group)",
   "func int ipc.Serve(int milliseconds)",
@@ -4420,6 +4420,17 @@ struct Esec {
       return;
     }
     if (c=="dict" && n=="Remove") { preBI("pre of "+nome,C().nuovo("Bool","b"),"false",false); return; }   // key not found
+    if (c=="ipc" && n=="Register" && a(3)) {                 // change ipc-multithread
+      string conN=a(4)?eNot(tagE(*a(4),0)):"false";
+      string vero=eAnd(tagE(*a(3),2),a(3)->b), falso=eAnd(tagE(*a(3),2),eNot(a(3)->b)), nei=eOr(conN,vero);
+      if (nei=="false") return;
+      string numeri=eOr(eNot(conN),eAnd(eOp(">=",a(4)?a(4)->i:"1","1"),eNot(falso)));
+      int k=congelo(*a(1));
+      string libero=eNot(nei);
+      preBI("pre of "+nome,eAnd(numeri,k==1?"true":k==2?libero:eOr(libero,C().nuovo("Bool","b"))),
+            k==2?eOr(eNot(numeri),nei):eNot(numeri),a(3)->approx || (a(4) && a(4)->approx));
+      return;
+    }
     if (c=="time" && n=="Sleep" && a(0)) { preIntBI(nome,{a(0)},eOp(">=",a(0)->i,"0"),false); return; }   // change modulo-time
     if (c=="term") {                                       // change modulo-term: Key, Fit, Style
       if (n=="Key" && a(0)) preIntBI(nome,{a(0)},eOp(">=",a(0)->i,"0"),false);

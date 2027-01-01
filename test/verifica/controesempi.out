@@ -397,3 +397,9 @@ start_generatori:36: t: value <channel[int!]> is not compatible with type thread
 start_generatori:39: pre failed
 start_generatori:10: 'libera' is not shared: a thread cannot use it
 start_generatori:46: k: channels have no key
+ipc_thread:20: Register: with multithread the object must be const
+ipc_thread:23: Register: with multithread the object must be const
+ipc_thread:26: Register: threads must be at least 1
+ipc_thread:29: Register: threads needs multithread
+ipc_thread:38: Register: threads must be at least 1
+ipc_thread:49: Register: with multithread the object must be const

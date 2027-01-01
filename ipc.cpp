@@ -7,15 +7,24 @@
 //
 // Le chiamate si servono solo nei punti di attesa: Serve, e l'attesa di una risposta (attendi). Un oggetto non cambia mai
 // fra due istruzioni qualunque
+//
+// Con multithread o threads (change ipc-multithread) una chiamata parte negli stessi punti, ma la esegue un thread: riceve
+// il testo della richiesta e lascia quello della risposta in theFatte. Connessioni e server li tocca solo il principale
 static const char* const SALUTO="cpl2-ipc 1\n";
 static const int MAX_ANNIDATE=100;
 erroreObj* erroreDaEccezione(interp& in,std::exception_ptr e);
+static bool lanciaIpc(obj* server,obj* oggetto,std::function<void()> fai);       // turni.cpp; false: nessun thread
 
 // mai distrutto: a fine processo il GC libera dei proxy
 static rete::nodo& nodoIpc(){static rete::nodo* n=new rete::nodo();return *n;}
 
+struct richiestaIpc {int da;string testo;};
 class serverIpc: public obj {
 public:
+  int64_t posti=0;                                       // quante chiamate insieme nei thread; 0: nel principale
+  int64_t occupati=0;
+  std::deque<richiestaIpc> coda;                         // quelle che aspettano un posto
+  std::atomic<bool> daTogliere{false};                   // Unregister da un thread: lo fa il principale
   const string nome,gruppo;
   instanceObj* oggetto;                                  // nullptr dopo Unregister
   string chiave;
@@ -24,7 +33,7 @@ public:
   virtual void trace(Tracer& t) override {if (oggetto) t(oggetto);}
   virtual const obj* tipoDi() const override {return theServerIpcType.get();}
   virtual const char* nomeTipoMetodi() const override {return "Server";}
-  virtual string print() const override {return "<ipc.Server "+nome+(oggetto?">":" closed>");}
+  virtual string print() const override {return "<ipc.Server "+nome+(daTogliere?" closed>":">");}
   virtual obj* load(int intern) override {
 	static tabellaMetodi& t=metodiNativi()["Server"];
 	return caricaNativo(t,"Server",this,intern);
@@ -36,11 +45,15 @@ public:
 };
 static vector<lockgc_ptr<serverIpc>> theServerIpc;       // registrati: vivi fino a Unregister
 static map<int,serverIpc*> theClienti;                   // connessione di un cliente riconosciuto -> il suo server
-struct richiestaIpc {int da;string testo;};
 static std::deque<richiestaIpc> theRichieste;
 static std::multiset<int> theInCorso;                    // le connessioni di chi aspetta una chiamata che si sta eseguendo
 static map<pair<int,int64_t>,string> theRisposte;        // (connessione, numero) aspettate; vuota finche' non arriva
-static int theServite=0,theAnnidate=0;                   // chiamate servite in tutto, e quelle in corso
+static int theServite=0,theAnnidate=0;                   // chiamate servite in tutto, e quelle in corso nel principale
+struct lavoroIpc {lockgc_ptr<serverIpc> s;int da;string numero;};
+static map<long,lavoroIpc> theLavori;                    // le chiamate in corso nei thread
+static long theUltimoLavoro=0;
+static std::mutex theLuFatte;
+static vector<pair<long,string>> theFatte;               // finite nei thread, da spedire (con theLuFatte)
 
 // i Proxy dimenticati tengono una connessione, e il GC guarda la memoria: se mancano i file si raccoglie e si riprova
 static bool liberaPosto(){
@@ -58,11 +71,13 @@ template<class F> static auto conPosto(F f){
 static void chiudiServer(serverIpc* s){
   if (s->oggetto==nullptr) return;
   s->oggetto=nullptr;
+  s->daTogliere=true;
+  s->coda.clear();
   s->iscrizione.togli();
   for (auto it=theClienti.begin();it!=theClienti.end();)
 	if (it->second!=s) ++it;
 	else {
-	  if (theInCorso.count(it->first)==0) nodoIpc().chiudi(it->first,true);    // le altre le chiude serviUna, dopo la risposta
+	  if (theInCorso.count(it->first)==0) nodoIpc().chiudi(it->first,true);    // le altre le chiude rispondi
 	  it=theClienti.erase(it);
 	}
   for (size_t i=0;i<theServerIpc.size();i++)
@@ -75,17 +90,85 @@ static void svuotaIpc(int64_t ms){
   while (nodoIpc().daSpedire() && rete::orologio()<fine) nodoIpc().gira(fine-rete::orologio());
 }
 
+// la risposta a una chiamata in corso
+static void rispondi(serverIpc* s,int da,const string& testo){
+  theServite++;
+  nodoIpc().manda(da,testo);
+  theInCorso.erase(theInCorso.find(da));
+  if (s->oggetto==nullptr && theInCorso.count(da)==0) nodoIpc().chiudi(da,true);      // il server intanto e' stato tolto
+}
+// le chiamate finite nei thread
+static void rispondiFatte(){
+  if (theLavori.empty()) return;
+  vector<pair<long,string>> v;
+  {std::lock_guard<std::mutex> l(theLuFatte);v.swap(theFatte);}
+  for (auto& [k,testo]:v) {
+	auto it=theLavori.find(k);
+	lavoroIpc x=std::move(it->second);
+	theLavori.erase(it);
+	x.s->occupati--;
+	rispondi(x.s.get(),x.da,x.numero+testo);
+  }
+}
+static string eseguiRichiesta(serverIpc* s,instanceObj* o,const string& metodo,const string& testo);
+// "<numero>\n<metodo>\n<argomenti>"
+static bool dividiRichiesta(const string& t,string& numero,string& metodo,string& argomenti){
+  size_t p=t.find('\n'),q=p==string::npos?p:t.find('\n',p+1);
+  if (q==string::npos) return false;
+  numero=t.substr(0,p+1);metodo=t.substr(p+1,q-p-1);argomenti=t.substr(q+1);
+  return true;
+}
+// fa partire quelle in coda, finche' ci sono posti
+static void avviaCoda(serverIpc* s){
+  while (!s->coda.empty() && s->occupati<s->posti) {
+	richiestaIpc r=std::move(s->coda.front());
+	s->coda.pop_front();
+	if (theClienti.find(r.da)==theClienti.end()) continue;   // se n'e' andato
+	string numero,metodo,argomenti;
+	if (!dividiRichiesta(r.testo,numero,metodo,argomenti)) {nodoIpc().chiudi(r.da);continue;}
+	const long k=++theUltimoLavoro;
+	instanceObj* o=s->oggetto;
+	theLavori[k]={lockgc_ptr<serverIpc>(s),r.da,numero};     // prima di lanciarlo: il server resta vivo
+	theInCorso.insert(r.da);
+	s->occupati++;
+	if (lanciaIpc(s,o,[=]{
+	  string e=eseguiRichiesta(s,o,metodo,argomenti);
+	  {std::lock_guard<std::mutex> l(theLuFatte);theFatte.push_back({k,std::move(e)});}
+	  nodoIpc().sveglia();
+	})) continue;
+	theLavori.erase(k);
+	s->occupati--;
+	if (s->occupati==0) {rispondi(s,r.da,numero+"error\n"+codificaStringa("ipc: "+s->nome+": cannot create a thread")+"\n");continue;}
+	theInCorso.erase(theInCorso.find(r.da));
+	s->coda.push_front(std::move(r));                       // riprova quando ne finisce una
+	return;
+  }
+}
+// quello che i thread hanno chiesto al principale. parti: anche le chiamate che aspettavano un posto
+static void guardaThread(bool parti){
+  rispondiFatte();
+  vector<lockgc_ptr<serverIpc>> v=theServerIpc;
+  for (auto& s:v) if (s->daTogliere) chiudiServer(s.get()); else if (parti) avviaCoda(s.get());
+}
+static bool inCodaIpc(){
+  for (auto& s:theServerIpc) if (!s->coda.empty()) return true;
+  return false;
+}
+
 // alla fine del programma, anche dopo un errore
 static void terminaIpc(){
   while (!theServerIpc.empty()) {lockgc_ptr<serverIpc> s=theServerIpc.back();chiudiServer(s.get());}
+  rispondiFatte();
   svuotaIpc(1000);
+  theLavori.clear();                                     // fermati da un errore del principale
+  theInCorso.clear();
   theRichieste.clear();
   theRisposte.clear();
   nodoIpc().chiudiTutto();
 }
 
 // i messaggi arrivati: chiavi, richieste, risposte
-static void smistaIpc(){
+static void smistaIpc(bool parti=true){
   liberaPosto();                                         // una connessione non accettata per questo
   rete::nodo& n=nodoIpc();
   while (!n.arrivati.empty()) {
@@ -108,6 +191,16 @@ static void smistaIpc(){
 	if (r!=theRisposte.end()) r->second=m.testo.substr(p+1);        // le altre sono di chi non aspetta piu'
   }
   for (auto it=theClienti.begin();it!=theClienti.end();) if (n.viva(it->first)) ++it; else it=theClienti.erase(it);
+  guardaThread(parti);
+}
+// le chiamate partite finiscono e rispondono. tutte: anche quelle in coda
+static void aspettaThread(bool tutte){
+  while (!theLavori.empty() || (tutte && inCodaIpc())) {
+	smistaIpc(tutte);
+	scattaTimer();
+	if (theLavori.empty()) continue;
+	nodoIpc().gira(prossimoTimer());
+  }
 }
 
 static fileObj* memoriaCon(const string& t){
@@ -126,18 +219,17 @@ static string salvaIpc(obj* v,const string& chi,bool argomenti=false){
 
 // una richiesta: in un interprete a parte, cosi' chi sta aspettando non si accorge di niente. Il contesto e' quello dei
 // built-in: per l'oggetto e' una chiamata da fuori (invarianti)
-static string eseguiRichiesta(serverIpc* s,const string& metodo,const string& testo){
+static string eseguiRichiesta(serverIpc* s,instanceObj* o,const string& metodo,const string& testo){
   interp in(theBuiltIn,interpCorrente->prg);
   struct guardia {
 	interp* prima=interpCorrente;
-	guardia(interp* i){interpCorrente=i;theAnnidate++;}
-	~guardia(){interpCorrente=prima;theAnnidate--;}
+	guardia(interp* i){interpCorrente=i;if (!theSecondario) theAnnidate++;}
+	~guardia(){interpCorrente=prima;if (!theSecondario) theAnnidate--;}
   } g(&in);
   auto metti=[&in](obj* o){in.stack.push_back(o);in.sp++;};
   try {
-	if (theAnnidate>MAX_ANNIDATE) throw domain_error("ipc: too many nested calls");
+	if (!theSecondario && theAnnidate>MAX_ANNIDATE) throw domain_error("ipc: too many nested calls");
 	metti(s);                                              // l'oggetto resta vivo anche se il metodo fa Unregister
-	instanceObj* o=s->oggetto;
 	metti(o);
 	classObj* c=o->classe();
 	int intern=theStringIntern.add(metodo);
@@ -161,6 +253,7 @@ static string eseguiRichiesta(serverIpc* s,const string& metodo,const string& te
 	obj* m=in.stack[in.sp-n];
 	if (nomi->map.empty()) m->call(n,in); else m->callPerNome(n,in);
 	return "ok\n"+salvaIpc(in.stack[in.sp],metodo);
+  } catch (const filoFermato&) {throw;
   } catch (...) {
 	lockgc_ptr<erroreObj> e(erroreDaEccezione(in,std::current_exception()));
 	string r="error\n"+codificaStringa(e->messaggio)+"\n";
@@ -177,14 +270,16 @@ static bool serviUna(){
 	auto c=theClienti.find(r.da);
 	if (c==theClienti.end()) continue;                     // se n'e' andato, o il server non c'e' piu'
 	lockgc_ptr<serverIpc> s(c->second);
-	size_t p=r.testo.find('\n'),q=p==string::npos?p:r.testo.find('\n',p+1);
-	if (q==string::npos) {nodoIpc().chiudi(r.da);continue;}
+	if (s->posti>0) {
+	  s->coda.push_back(std::move(r));
+	  avviaCoda(s.get());
+	  return true;
+	}
+	string numero,metodo,argomenti;
+	if (!dividiRichiesta(r.testo,numero,metodo,argomenti)) {nodoIpc().chiudi(r.da);continue;}
 	theInCorso.insert(r.da);
-	string e=eseguiRichiesta(s.get(),r.testo.substr(p+1,q-p-1),r.testo.substr(q+1));
-	theServite++;
-	nodoIpc().manda(r.da,r.testo.substr(0,p+1)+e);
-	theInCorso.erase(theInCorso.find(r.da));
-	if (s->oggetto==nullptr && theInCorso.count(r.da)==0) nodoIpc().chiudi(r.da,true);    // il server intanto e' stato tolto
+	string e=eseguiRichiesta(s.get(),s->oggetto,metodo,argomenti);
+	rispondi(s.get(),r.da,numero+e);
 	return true;
   }
   return false;
@@ -303,8 +398,10 @@ lockgc_ptr<obj> theProxyIpcType{new tipoIpc("Proxy","ipc.Object")};
 NATIVE_METHODS(Server)
 static const bool bi_puro=false;        // change funzioni-pure: comunicano con altri programmi
 
+// da un thread lo chiede al principale, che lo fa al prossimo punto di attesa
 BUILTIN_PROC(Unregister, ())
-  chiudiServer(self);
+  if (!theSecondario) chiudiServer(self);
+  else if (!self->daTogliere.exchange(true)) nodoIpc().sveglia();
 END_BUILTIN(Unregister)
 
 BUILTIN_FUNC(str, get_Name, ())
@@ -340,15 +437,21 @@ static void soloQui(const std::optional<string>& server,const char* chi){
 
 NATIVE_MODULE(ipc)
 
-BUILTIN_FUNC(Server, Register, (P_NOTSTR(name), P_NOTANY(obj), P_NOTSTR_DEF(group, "")))
+BUILTIN_FUNC(Server, Register, (P_NOTSTR(name), P_NOTANY(obj), P_NOTSTR_DEF(group, ""), P_BOOL(multithread), P_INT(threads)))
   instanceObj* o=dynamic_cast<instanceObj*>(obj);
   if (o==nullptr) throw domain_error("Register: "+obj->print()+" is not an instance of a class");
   if (name.empty()) throw domain_error("Register: the name is empty");
   if (name.size()>60) throw domain_error("Register: the name is too long");
+  // verify ripete queste condizioni (condizioniBI)
+  if (threads && *threads<1) throw domain_error("Register: threads must be at least 1");
+  if (threads && multithread && !*multithread) throw domain_error("Register: threads needs multithread");
+  const bool neiThread=threads || (multithread && *multithread);
+  if (neiThread && o->cessione()!=obj::COMUNE) throw domain_error("Register: with multithread the object must be const");
   rete::nodo& n=nodoIpc();
   if (!conPosto([&]{return n.ascolta();})) throw domain_error("Register: "+n.errore);
   lockgc_ptr<serverIpc> s(new serverIpc(name,group,o));
   s->chiave=rete::chiaveCasuale();
+  if (neiThread) s->posti=threads?*threads:INT64_MAX;
   string errore;
   int r=conPosto([&]{return s->iscrizione.crea(name,to_string(n.porta)+"\n"+s->chiave+"\n"+group,errore);});
   if (r<0) throw domain_error("Register: "+errore);
@@ -396,6 +499,7 @@ BUILTIN_FUNC(int, Serve, (P_INT(milliseconds)))
 	int64_t manca=fine<0?-1:max((int64_t)0,fine-rete::orologio()), p=prossimoTimer();
 	n.gira(p<0?manca:manca<0?p:min(manca,p));
   }
+  aspettaThread(milliseconds && *milliseconds==0);
   scattaTimer();
   if (theServerIpc.empty()) svuotaIpc(5000);             // l'ultima risposta
   RETURN_INT(theServite-prima);

@@ -2783,6 +2783,11 @@ random programs disturbed by another process: `ipc_casuali.py <first seed> <coun
 `docs/ipc in cpl2.md` (in this one and in `docs/socket in cpl2.md` every ```` ```cpl2 ```` block is a whole program with its output; those with `file=` make an example of several programs, started together), `docs/verify in cpl2.md` 5.4. Spec: `ipc-module` (plus requirements in `contract-verifier`, `elaborate-tool`, `builtin-descriptions`, `pure-functions`, `test-suite`); the change is
 archived as `2026-12-25-modulo-ipc` with one open task, the check on Windows.
 
+**`multithread` and `threads` of `ipc.Register`** (change ipc-multithread): each call of that object runs in a thread (`threads := n`: at most `n` at once for that server, the others in `serverIpc::coda`); the object must be `const` (`cessione()` is `COMUNE`). The main thread stays the only one that touches `nodo`, `theClienti` and the servers: it gives
+the text of the request to a thread of the pool (`lanciaIpc` in `turni.cpp`, `lavoro::fai`; it does not take a place of `start pool`), which leaves the text of the answer in `theFatte` and calls `nodo::sveglia()`, a UDP socket connected to itself that `gira` watches. Calls start at the same waiting points as before (`smistaIpc` -> `guardaThread`);
+`Serve` and the end of the program wait for those already started (`aspettaThread`), an error of the main program stops them. `Unregister` from a thread only sets `daTogliere`: the main thread does it at its next waiting point. `theAnnidate` counts the main thread only. `verify`: `pre of ipc.Register`. 13 us per call to oneself, 34 in a thread. Not done: using a `Proxy` from a thread. Tests:
+end of `test/ipc_mod.cpl`, `ipc_test.sh` (several clients), random servers and clients against a model: `ipc_thread_casuali.py <first seed> <count> <dir> <interpreter>` (16 in `ipc_test.sh`, `GIRI=100` for others), `test/verifica/ipc_thread.cpl`. Manual: `docs/ipc in cpl2.md` 9. Spec: `ipc-module`, `contract-verifier`; the change is archived as `2027-01-01-ipc-multithread` with one open task, the check on Windows.
+
 The native module **`param`** (change modulo-param): the command line, pure. `Args()` (the program's arguments), and the functions of the old `cpl`: `Count`, `Param`
 (0 = interpreter, 1 = program, 2.. = arguments: the numbers of the old source, not of its manual), `Opt`, `Val` (first `-n`/`-n=v`, then the attached `-n5`), `RunningProgram`, `WorkingPath`.
 `cliScansione::soloPrimo` (set only by the interpreter) stops the scan after the first path; `main` fills `theArgomenti`. If nobody imports `param`, a note on stderr lists the
@@ -4006,8 +4011,8 @@ have to be proved too.
 
 ## Checking `--jit` on Windows
 
-**Compiled for Windows on 2026-12-31, never run**: with the cross compilers of Debian (`x86_64-w64-mingw32-g++-posix` 16) all six programs link, and so do the libraries made by `--native` from the fixtures (the `-win32` variant compiles and links the interpreter too). Where this file says that the `_WIN32` branches were "never compiled", they now are; their
-behaviour is still untested. The commands are those below with that prefix (`...-gcc-posix`, `...-ar`), object by object to use several cores. `-static`: no MinGW DLL to bring along; `--stack`: 8 MB as on Linux (the default is 1-2 MB, threads included). **`windows.h` must not reach `interpreter.cpp`** (its `byte` clashes with `std::byte`):
+**Compiled for Windows on 2026-12-31, never run**: with the cross compilers of Debian (`x86_64-w64-mingw32-g++-posix` 16) all six programs link, and so do the libraries made by `--native` from the fixtures (the `-win32` variant compiles and links the interpreter too). Where this file says that the `_WIN32` branches were "never compiled", they now are. The
+project owner ran `runtest` there on 2027-01-01: 159 fixtures passed (`socket_mod`, `term_mod`, the threads), then it hung in `thread_processi`, because `aspetta` in `sistema.cpp` held `theLuCanali` while waiting for a program (fixed, not yet run again on Windows); the rest is still untested. The commands are those below with that prefix (`...-gcc-posix`, `...-ar`), object by object to use several cores. `-static`: no MinGW DLL to bring along; `--stack`: 8 MB as on Linux (the default is 1-2 MB, threads included). **`windows.h` must not reach `interpreter.cpp`** (its `byte` clashes with `std::byte`):
 `attesa.h` declares the few functions it needs, as `libreria.cpp` does.
 
 Only the `--jit` code is meant to be portable; it is verified by hand on a Windows machine with
@@ -4042,7 +4047,9 @@ Every `.cpl` in the directory it scans is a test, in one of two forms:
 - `<name>.cpl` + `<name>.out` is a **full test**: `runtest` compiles the `.cpl` with the `cpl2-comp`
   binary, runs the resulting p-code with the `cpl2` binary, captures the **standard output**
   of that single run and compares it with the `.out` **byte for byte** — no trimming, no whitespace
-  tolerance, no normalisation. Identical output passes, anything else fails.
+  tolerance, no normalisation. Identical output passes, anything else fails. On Windows, where stdout is in text mode, `annullaModoTesto` in `runtest.c` first turns each
+  `\r\n` of the captured output back into the `\n` the program wrote (the `.out` is not touched). A `.cpl` that starts with `-- runtest: unix` (`os_mod`: `sh`, signals, messages of the
+  system) is only compiled on Windows; `os_portatile` and `thread_processi` choose their commands by `os.PLATFORM_UNIX`. **A new fixture that launches programs must do one of the two.**
 - **Runtime error cases live in the full test of their feature** (change errori-nei-test): at the
   end of `x.cpl`, under `-- errori a runtime (prima in x_err.cpl)`, one block per case — `try`, the
   failing statement, `? "NON FALLITO"`, `catch (error err)`, `? err.Line(), ": ", err.Message()`,

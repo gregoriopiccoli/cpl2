@@ -336,6 +336,110 @@ ipc.Serve(1500)
 ''')
 esito('timers during Serve', '0 true\n8 false\n', fine(lancia('battito')))
 
+# --- change ipc-multithread: le chiamate nei thread del server
+def servente(nome, come, coda='? "servite ", ipc.Serve()'): return f"""import ipc
+import time
+var int insieme := 0, massimo := 0, totale := 0 shared
+class Lavoro
+  func int! Dormi(int! ms)
+    own insieme, massimo
+      insieme := insieme + 1
+      massimo := Max(massimo, insieme)
+    end
+    time.Sleep(ms)
+    own insieme, totale
+      insieme := insieme - 1
+      totale := totale + 1
+    end
+    result := ms
+  end
+  func int! Massimo()
+    own massimo
+      result := massimo
+      massimo := 0
+    end
+  end
+  proc Mai()
+    while true
+    end
+  end
+  proc Fine()
+    s.Unregister()
+  end
+end
+const Lavoro! l := Lavoro()
+const any s := ipc.Register("{nome}", l, {come})
+{coda}
+own totale
+  ? "totale ", totale
+end
+"""
+def chiamate(nome, corpo): return f'import ipc\nimport time\nvar any c := ipc.Object("{nome}")\nvar int! t := time.Milliseconds()\ntry\n' + corpo + '\ncatch (error e)\n  ? e\nend\n'
+compila('dorme', chiamate('mt', '  ? c.Dormi(400)'))
+compila('quanti', chiamate('mt', '  ? c.Massimo()'))
+compila('basta', chiamate('mt', '  c.Fine()\n  ? "ok"'))
+for come, limite in (('multithread := true', 6), ('threads := 2', 2), ('threads := 1', 1), ('multithread := true, threads := 3', 3)):
+    compila('mt', servente('mt', come))
+    s = lancia('mt'); aspetta('mt')
+    clienti = [lancia('dorme') for _ in range(6)]
+    esito(come + ': answers', ['400\n'] * 6, [fine(p) for p in clienti])
+    esito(come + ': together', f'{limite}\n', fine(lancia('quanti')))
+    esito(come + ': stopped by a method', 'ok\n', fine(lancia('basta')))
+    esito(come + ': Serve ends', 'servite 8\ntotale 6\n', fine(s))
+
+# un server occupato non ferma l'altro, ne' quello nel thread principale
+compila('mt', servente('mt', 'threads := 1', """class Semplice
+  func str Ciao()
+    result := "ciao"
+  end
+end
+const any s2 := ipc.Register("mt2", l, threads := 1)
+var any s3 := ipc.Register("mt3", Semplice())
+? "servite ", ipc.Serve(2500)
+s2.Unregister()
+s3.Unregister()"""))
+s = lancia('mt'); aspetta('mt', 'mt2', 'mt3')
+compila('lungo', chiamate('mt', '  ? c.Dormi(1500)'))
+compila('altri', chiamate('mt2', '  ? c.Dormi(1), " ", ipc.Object("mt3").Ciao(), " ", time.Milliseconds() - t < 800'))
+a = lancia('lungo'); time.sleep(.5)
+esito('the other servers go on', '1 ciao true\n', fine(lancia('altri'))); esito('the slow one', '1500\n', fine(a))
+esito('Serve(n)', 'servite 3\ntotale 2\n', fine(s))
+
+# Serve(0) e Serve(n) aspettano le chiamate partite; fine del programma con una chiamata in corso; una in coda non parte
+for coda, atteso in (('while ipc.Serve(0) = 0\n  time.Sleep(10)\nend\n? "una"', 'una\ntotale 1\n'),
+                     ('? ipc.Serve(700)', '1\ntotale 1\n')):
+    compila('mt', servente('mt', 'threads := 1', coda))
+    s = lancia('mt'); aspetta('mt'); a = lancia('lungo')
+    esito('started before the end', ['1500\n', atteso], [fine(a), fine(s)])
+# la chiamata parte mentre il server aspetta la risposta di una sua chiamata, e il programma finisce prima di lei
+compila('mt', servente('mt', 'threads := 1', """while ipc.Object("lento") = nil
+end
+ipc.Object("lento").Dormi(700)
+? "arrivato in fondo\""""))
+compila('lento', servente('lento', 'threads := 1'))
+b = lancia('lento'); aspetta('lento'); s = lancia('mt'); aspetta('mt')
+a = lancia('lungo'); esito('still running at the end', '1500\n', fine(a)); r = fine(s)
+esito('end of the server', 'arrivato in fondo\ntotale 0\n', r); b.kill(); b.communicate()
+compila('mt', servente('mt', 'threads := 1', '? "servite ", ipc.Serve()'))
+s = lancia('mt'); aspetta('mt'); a = lancia('lungo'); time.sleep(.4); b = lancia('basta'); time.sleep(.4); c = lancia('dorme')
+esito('closed while queued', ['1500\n', 'ok\n', 'ipc: mt: the server is closed\n', 'servite 2\ntotale 1\n'], [fine(a), fine(b), fine(c), fine(s)])
+# un errore del principale ferma le chiamate, e i clienti lo sanno; cosi' un server ucciso
+compila('mai', chiamate('mt', '  c.Mai()'))
+compila('mt', servente('mt', 'threads := 2', 'class T\n  var time.Timer! t := time.Timer(600, true)\n  proc p() observer t.elapsed\n    raise("basta")\n  end\nend\nvar T! tt := T()\nipc.Serve()'))
+s = lancia('mt'); aspetta('mt'); a, b = lancia('mai'), lancia('mai')
+esito('error of the main program', ['ipc: mt: the server is closed\n'] * 2, [fine(a), fine(b)]); esito('its message', True, fine(s).endswith(': basta\n') and s.returncode == 1)
+compila('mt', servente('mt', 'multithread := true'))
+s = lancia('mt'); aspetta('mt'); a = lancia('mai'); time.sleep(.3); s.kill(); s.communicate(); esito('killed', 'ipc: mt: the server is closed\n', fine(a))
+# un tempo scaduto: la chiamata prosegue, la risposta in ritardo non si scambia
+compila('fretta', 'import ipc\nvar any c := ipc.Object("mt", timeout := 150)\ntry\n  c.Dormi(300)\ncatch (error e)\n  ? e\nend\n? c.Dormi(7)\n')
+vecchio = leggi('mt'); s = lancia('mt')           # il file di quello ucciso c'e' ancora
+while leggi('mt') in (None, vecchio): time.sleep(.01)
+esito('timeout', 'ipc: mt.Dormi: timed out\n7\n', fine(lancia('fretta'))); fine(lancia('basta')); esito('both counted', 'servite 3\ntotale 2\n', fine(s))
+# programmi casuali contro un modello
+r = subprocess.run([sys.executable, QUI + '/ipc_thread_casuali.py', '1', os.environ.get('GIRI', '16'), os.getcwd() + '/casuali', INT], capture_output=True, text=True)
+esito('random programs', 0, r.returncode)
+if r.returncode: print(r.stdout[-3000:], r.stderr[-2000:], file=sys.stderr)
+
 # --- la cartella deve essere privata
 os.chmod(REG, 0o755)
 compila('cartella', 'import ipc\n? ipc.Servers()\n')

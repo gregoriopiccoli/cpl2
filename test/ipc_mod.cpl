@@ -175,3 +175,109 @@ for each ipc.Server x in altri
 end
 ? ipc.Serve(), " ", ipc.Servers()
 ? "fine"
+
+-- change ipc-multithread: le chiamate in un thread; l'oggetto e' const
+var int somma := 0, insieme := 0, massimo := 0 shared
+var int normale := 1
+const any fermo := [0]
+class Coda
+  const str! nome := "coda"
+  func int! Aggiungi(int! n)
+    own insieme, massimo
+      insieme := insieme + 1
+      massimo := Max(massimo, insieme)
+    end
+    own somma
+      somma := somma + n
+      result := somma
+    end
+    own insieme
+      insieme := insieme - 1
+    end
+  end
+  func any eco(any x)
+    result := [x, nome]
+  end
+  proc sbaglia(int n)
+    pre n > 0 : "troppo poco"
+    raise(fondi(n), "fondi insufficienti")
+  end
+  func int nonShared()
+    result := normale
+  end
+  func any servi()
+    result := ipc.Serve(0)
+  end
+  proc chiama()
+    ipc.Object("coda")
+  end
+  proc fine()
+    registrata.Unregister()
+    ? registrata
+  end
+end
+const Coda! comune := Coda()
+func any registra(int quale)
+  switch quale
+  case 1
+    result := ipc.Register("coda", Coda(), multithread := true)
+  case 2
+    result := ipc.Register("coda", Coda(), threads := 2)
+  case 3
+    result := ipc.Register("coda", comune, threads := 0)
+  case 4
+    result := ipc.Register("coda", comune, "", false, 4)
+  case 5
+    result := ipc.Register("coda", 5, multithread := true)
+  case 6
+    result := ipc.Register("coda", Coda(), multithread := false)
+  case 7
+    result := ipc.Register("coda", comune, threads := 1)
+  case 8
+    var any uno := [comune]
+    result := ipc.Register("coda", uno[0], multithread := true)
+  end
+end
+for int n1 := 1 to 8
+  try
+    var any r := registra(n1)
+    ? n1, " ", r
+    r.Unregister()
+  catch (error e)
+    ? n1, " ", e.Line(), ": ", e.Message()
+  end
+end
+? ipc.Servers()
+const any registrata := ipc.Register("coda", comune, threads := 2)
+var ipc.Proxy! z := ipc.Object("coda"), w := ipc.Object("coda")
+for int n2 := 1 to 100
+  z.Aggiungi(1)
+  w.Aggiungi(n := 2)
+end
+? z.Aggiungi(0), " ", z.eco([|1, 2|, fermo])
+for int n3 := 1 to 5
+  try
+    switch n3
+    case 1
+      z.sbaglia(7)
+    case 2
+      z.sbaglia(0)
+    case 3
+      z.nonShared()
+    case 4
+      z.servi()
+    case 5
+      z.chiama()
+    end
+    ? "NON FALLITO"
+  catch (error e)
+    ? n3, " ", e.Line(), ": ", e, " ", (e.Value() is fondi)
+  end
+end
+z.fine()
+? ipc.Serve(), " ", ipc.Servers(), " ", registrata
+try
+  z.Aggiungi(1)
+catch (error e)
+  ? e
+end

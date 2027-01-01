@@ -1,11 +1,11 @@
 -- change modulo-param: il modulo param in un programma senza argomenti; con gli argomenti: param_test.sh
-import param
+import param, os
 ? param
 ? param.Args(), " ", param.Args().Len, " ", is(param.Args(), array[str])
 ? param.Count(), " ", param.Count(true), " ", param.Count(full := true)
 ? param.Param(1), " ", param.Param(2), " ", param.Param(n := 1, full := true), " ", param.Param(-1)
 ? param.Opt("v"), " ", param.Val("v"), " ", param.Val("-v"), " ", IntVal(param.Val("n"), 10)
-? param.WorkingPath().Right(1) = "/", " ", param.RunningProgram() <> "", " ", param.Param() <> ""
+? param.WorkingPath().Right(1) = os.SLASH, " ", param.RunningProgram() <> "", " ", param.Param() <> ""
 
 -- un array nuovo a ogni chiamata
 var array[str] a := param.Args()

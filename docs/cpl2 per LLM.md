@@ -954,7 +954,8 @@ true false
 - **`ipc`** (oggetti di un altro programma, stessa macchina): `ipc.Register("conto", Conto(), group := "")` offre un'istanza (dà un `ipc.Server`, `nil` se il
   nome è usato), `ipc.Serve()` serve le chiamate finché ci sono server (`ipc.Serve(ms)` al massimo `ms` millisecondi), `s.Unregister()` la toglie. Di là:
   `var ipc.Proxy c := ipc.Object("conto")` (`nil` se non c'è; `timeout := ms`), poi `c.Versa(5)`. Argomenti e risultati sono copie, niente `@x`; un errore
-  del metodo arriva a chi chiama. `ipc.Servers(group := "g")` è l'elenco dei nomi.
+  del metodo arriva a chi chiama. `ipc.Servers(group := "g")` è l'elenco dei nomi. `Register(..., multithread := true)` o `threads := 8` (il massimo) eseguono
+  ogni chiamata in un thread: l'oggetto deve essere `const`, e quello che cambia sta in variabili `shared`.
 - **`term`** (terminale a schermo intero): `term.Open(mouse := false)` (`false` se non c'è un terminale), poi a ogni giro `term.Draw(righe, stili, riga, colonna)`
   con **tutto** lo schermo come `array[str]`, e `k := term.Key()`: un carattere, o `enter`, `esc`, `tab`, `backspace`, `up`, `pagedown`, `f1`, `ctrl-s`, `shift-tab`,
   `resize`, `click` (con `term.MouseRow()`, `term.MouseCol()`); `term.Key(ms)` dà `nil` se il tempo scade. `stili` ha per ogni riga un nome di stile per carattere:

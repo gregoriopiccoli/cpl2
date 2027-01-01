@@ -446,8 +446,32 @@ void nodo::togli(int id){
   connessioni.erase(it);
 }
 
+bool nodo::creaCampanello(){
+  avvia();
+  intptr_t s=(intptr_t)socket(AF_INET,SOCK_DGRAM,0);
+  if (s==(intptr_t)-1) {errore=testoErrore(ultimoErrore());return false;}
+  prepara(s);
+  sockaddr_in a;
+  memset(&a,0,sizeof a);
+  a.sin_family=AF_INET;
+  a.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
+  lunghezza n=sizeof a;
+  // collegata a se stessa riceve solo quello che manda lei
+  if (bind(PRESA(s),(sockaddr*)&a,sizeof a)!=0 || getsockname(PRESA(s),(sockaddr*)&a,&n)!=0 || connect(PRESA(s),(sockaddr*)&a,n)!=0) {
+	errore=testoErrore(ultimoErrore());
+	chiudiPresa(s);
+	return false;
+  }
+  campanello=s;
+  suonato=false;
+  return true;
+}
+void nodo::sveglia(){
+  if (!suonato.exchange(true)) send(PRESA(campanello),"x",1,MSG_NOSIGNAL);      // uno basta finche' gira non lo vede
+}
 bool nodo::ascolta(){
   if (ascolto!=-1) return true;
+  if (campanello==-1 && !creaCampanello()) return false;
   presa p;
   if (!p.lega(0,"127.0.0.1") || !p.ascolta(128)) {errore=p.errore;return false;}
   porta=p.porta;
@@ -486,6 +510,8 @@ void nodo::chiudiTutto(){
   while (!connessioni.empty()) togli(connessioni.begin()->first);
   if (ascolto!=-1) chiudiPresa(ascolto);
   ascolto=-1;
+  if (campanello!=-1) chiudiPresa(campanello);
+  campanello=-1;
   porta=0;
   arrivati.clear();
 }
@@ -571,6 +597,7 @@ bool nodo::gira(int64_t ms){
 	chi.push_back(id);
   };
   if (ascolto!=-1) guarda(ascolto,POLLIN,0);
+  if (campanello!=-1) guarda(campanello,POLLIN,-1);
   for (auto& [id,c]:connessioni) guarda(c.s,(short)(POLLIN|(c.usciti<c.esce.size()?POLLOUT:0)),id);
 #ifdef _WIN32
   int n=0;
@@ -583,6 +610,13 @@ bool nodo::gira(int64_t ms){
   bool fatto=false;
   for (size_t i=0;i<p.size();i++) {
 	if (p[i].revents==0) continue;
+	if (chi[i]==-1) {
+	  char b[16];
+	  while (recv(PRESA(campanello),b,sizeof b,0)>0);
+	  suonato=false;                                          // prima che si guardi che cosa e' pronto
+	  fatto=true;
+	  continue;
+	}
 	if (chi[i]==0) {
 	  for (int k=0;k<64;k++) {
 		intptr_t s=(intptr_t)accept(PRESA(ascolto),nullptr,nullptr);

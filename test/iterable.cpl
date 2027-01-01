@@ -90,7 +90,7 @@ for each str! x in m
   m.Close()
 end
 var file.Pipe! p := file.Pipe()
-os.Exec("echo uno; echo due", output := p)
+os.Exec("echo uno&& echo due", output := p)
 for each str! x in p
   ? x
 end

@@ -900,6 +900,6 @@ a 200 millisecondi con `pool 4` (260 con `max 4`). La soglia serve lo stesso: se
 - `start pool` su un generatore; più pool separati; le priorità; togliere un lavoro dalla coda; un limite alla coda.
 - Fermare un thread; un tempo massimo per `Join` e per `own`.
 - `shared` per gli attributi di una classe.
-- `term`, `ipc`, i `Timer` e `import` fuori dal thread principale.
+- `term`, `ipc`, i `Timer` e `import` fuori dal thread principale. Un server `ipc` può però eseguire ogni chiamata in un thread (`docs/ipc in cpl2.md` 9).
 - Aspettare il primo di più canali; canali senza posti; scegliere la capienza nello `start` di un generatore.
 - La prova su Windows: il codice si compila, ma non è mai stato eseguito.

@@ -1,14 +1,20 @@
 -- thread con le pipe, i programmi e i file (change thread-a-turno)
-import os, file
-proc leggi(str nome, float s)
+import os, file, param
+import os_figlio                                       -- importarlo lo compila: lo lanciano i thread
+-- gli stessi programmi su Windows, che non ha cat ne' sleep; i suoi programmi partono piu' lentamente
+const bool! UNIX := os.SystemInfo()["platform"] = os.PLATFORM_UNIX
+const str! COPIA := iif(UNIX, "cat", "findstr " + Chr(34) + "^" + Chr(34))
+const str! PAUSA := iif(UNIX, "sleep 0.02; ", "ping -n 1 127.0.0.1 >nul& ")
+const int! VOLTE := iif(UNIX, 1, 3)
+proc leggi(str! nome, int! ms)
   var file.Pipe! p := file.Pipe()
-  os.Exec("sleep " + Str(s) + "; echo " + nome + "1; sleep " + Str(s) + "; echo " + nome + "2", output := p)
+  os.Exec([param.Param(0, true), "os_figlio.pcd", nome, Str(ms * VOLTE)], output := p)
   while not p.Eof()
     ? p.Read()
   end
 end
 -- finiscono di scrivere a 100 e 200, 350 e 700, 500 e 1000 ms
-Join([start leggi("a", 0.5), start leggi("b", 0.1), start leggi("c", 0.35)])
+Join([start leggi("a", 500), start leggi("b", 100), start leggi("c", 350)])
 -- un programma che legge e scrive: un thread per verso
 proc scrivi(file.Pipe! p, int n)
   for int i := 1 to n
@@ -24,7 +30,7 @@ func int conta(file.Pipe! p)
   end
 end
 var file.Pipe! dentro := file.Pipe(), fuori := file.Pipe()
-os.Exec("cat", input := dentro, output := fuori)
+os.Exec(COPIA, input := dentro, output := fuori)
 var thread w := start scrivi(dentro, 30000)
 var thread[int] r := start conta(fuori)
 ? r.Result()
@@ -55,7 +61,7 @@ proc lavora()
       end
     end
     if continua
-      var int esito := os.Exec("sleep 0.02; exit " + Str(k), wait := true)
+      var int esito := os.Exec(PAUSA + "exit " + Str(k), wait := true)
       own attivi, totale
         attivi := attivi - 1
         totale := totale + esito
@@ -69,7 +75,7 @@ own massimo, totale
 end
 -- 10 MB scritti a un programma e riletti insieme
 func str riga(int! n)
-  result := "0123456789abcdef"
+  result := "0123456789abcde" + Chr(10)
   while result.Len < n
     result := result + result
   end
@@ -82,11 +88,12 @@ proc manda(file.Pipe! p)
   p.Close()
 end
 func bool uguale(file.Pipe! p)
-  var str t := p.ReadAll()
-  result := t.Len = 10 * BLOCCO.Len and t.Left(BLOCCO.Len) = BLOCCO and t.Right(BLOCCO.Len) = BLOCCO
+  var str! t := p.ReadAll()
+  var int! ogni := iif(UNIX, 16, 17)                   -- findstr scrive \r\n
+  result := t.Len = 10 * BLOCCO.Len div 16 * ogni and t.Left(15) = "0123456789abcde" and t.Right(ogni).Left(15) = "0123456789abcde"
 end
 var file.Pipe! di := file.Pipe(), fu := file.Pipe()
-os.Exec("cat", input := di, output := fu)
+os.Exec(COPIA, input := di, output := fu)
 var thread man := start manda(di)
 ? (start uguale(fu)).Result()
 man.Join()

@@ -4,6 +4,7 @@
 #ifndef RETE_H
 #define RETE_H
 #include <cstdint>
+#include <atomic>
 #include <deque>
 #include <map>
 #include <string>
@@ -86,7 +87,12 @@ public:
   // senza aspettare; false se non e' successo niente
   bool gira(int64_t ms);
   bool daSpedire() const;                  // c'e' ancora qualcosa in uscita
+  // da un altro thread (change ipc-multithread): gira smette di aspettare. Solo dopo un ascolta, e prima di chiudiTutto
+  void sveglia();
 private:
+  intptr_t campanello=-1;                  // una presa UDP collegata a se stessa: va bene per poll su ogni sistema
+  std::atomic<bool> suonato{false};
+  bool creaCampanello();
   struct connessione {
 	intptr_t s=-1;
 	std::string entra,esce;

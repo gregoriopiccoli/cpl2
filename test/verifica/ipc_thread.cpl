@@ -1,0 +1,50 @@
+-- change ipc-multithread: pre of ipc.Register
+import ipc
+class Conto
+  func int! uno()
+    result := 1
+  end
+end
+const Conto! c := Conto()
+var Conto! v := Conto()
+proc costante()
+  ipc.Register("a", c, threads := 4)
+  ipc.Register("a", c, multithread := true)
+  ipc.Register("a", c, "g", true, 1)
+end
+proc senza(Conto! x)
+  ipc.Register("a", x)
+  ipc.Register("a", Conto(), multithread := false)
+end
+proc nuovo()
+  ipc.Register("a", Conto(), multithread := true)
+end
+proc nuovo2()
+  ipc.Register("a", Conto(), threads := 2)
+end
+proc zero()
+  ipc.Register("a", c, threads := 0)
+end
+proc contrari()
+  ipc.Register("a", c, multithread := false, threads := 2)
+end
+proc ricevuto(Conto! x)
+  ipc.Register("a", x, threads := 2)
+end
+proc variabile()
+  ipc.Register("a", v, threads := 2)
+end
+proc quanti(int! n)
+  ipc.Register("a", c, threads := n)
+end
+proc quanti2(int! n)
+  pre n > 0
+  ipc.Register("a", c, threads := n)
+end
+proc forse(int n, bool b)
+  pre n = nil or n > 0 and b
+  ipc.Register("a", c, multithread := b, threads := n)
+end
+proc forse2(bool b)
+  ipc.Register("a", Conto(), multithread := b)
+end

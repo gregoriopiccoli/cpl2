@@ -13918,7 +13918,7 @@ int runModule(const string& fn){
 // scaricamento, con la cache che tiene i moduli, la successiva non eseguirebbe niente.
 int eseguiELibera(const string& fn){
   int r=0;
-  try {r=runModule(fn);} catch (...) {finisciFili(true);throw;}
+  try {r=runModule(fn);aspettaThread(false);} catch (...) {finisciFili(true);throw;}
   finisciFili(false);
   terminaTimer();
   terminaIpc();
@@ -14392,6 +14392,7 @@ int main(int argc, char** argv){
         else
           rc=benchPcd(percorso);
         eseguito=rc==0;
+        if (eseguito) aspettaThread(false);                // change ipc-multithread: le risposte non aspettano gli altri thread
       }
     } catch (...) {
       eseguito=true;

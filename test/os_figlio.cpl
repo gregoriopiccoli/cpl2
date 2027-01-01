@@ -1,0 +1,8 @@
+-- il programma lanciato da thread_processi: due righe, ognuna dopo param.Val(3) millisecondi. Senza argomenti non fa niente
+import param, time
+if param.Count() = 3
+  for int i := 1 to 2
+    time.Sleep(IntVal(param.Param(3), 0))
+    ? param.Param(2), i
+  end
+end

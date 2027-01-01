@@ -1,0 +1,23 @@
+-- file e cartelle
+true false true true false
+true uno false true uno
+true false uno true true
+false true true true false
+true true true false [a.txt,d.txt] 4
+false true true true false
+true b .c
+true 2026-07-01 10:20:30
+true 2026-01-15 05:06:07
+-- programmi
+3 nil true
+nil true
+4 nil true
+-- canali
+0 <Pipe r> uno due true
+fuori errore true true
+nil timed out
+solo true 0
+5000  5000
+0 true a b true
+uno due tre true
+Write: the program is no longer reading <Pipe w>

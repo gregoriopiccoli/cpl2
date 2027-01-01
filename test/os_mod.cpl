@@ -1,4 +1,4 @@
--- il modulo nativo os e file.Pipe (change modulo-os). Tutto in una cartella sua; niente che dipenda dalla macchina
+-- runtest: unix. Il modulo nativo os e file.Pipe (change modulo-os). Tutto in una cartella sua; niente che dipenda dalla macchina
 import file
 import os
 
